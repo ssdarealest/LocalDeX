@@ -12,22 +12,15 @@ Before submitting to either store, review the current repo prerequisites careful
 
 ### 1. Configure Proper Release Signing
 
-Currently, `app/build.gradle.kts` falls back to the debug keystore for `release` builds:
-
-```kotlin
-signingConfig = signingConfigs.getByName("debug") // Default for unsigned/local release builds
-```
-
-<Callout type="info" title="Never publish a permanent store release signed with Android's debug key">
-Users would be unable to upgrade seamlessly once you switch to a real release keystore.
-</Callout>
+Release builds use external signing credentials when configured and otherwise remain unsigned. They never fall back to the debug key. The publication preflight rejects Android Debug certificates.
 
 1. Generate a dedicated release keystore stored **outside Git** (never commit `.jks`/`.keystore` files or passwords):
    ```bash
    keytool -genkeypair -v -keystore localdex-release.jks -alias localdex -keyalg RSA -keysize 4096 -validity 10000
    ```
-2. Update `app/build.gradle.kts` `signingConfigs` to read `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` from environment variables when present (leaving F-Droid builds unsigned so F-Droid can sign with its own repository key, while CI release tags sign reproducibly for GitHub Releases & IzzyOnDroid).
-3. Add those 4 signing values as encrypted **GitHub Actions secrets** used by `.github/workflows/build-apk.yml`.
+2. Supply `LOCALDEX_KEYSTORE_PATH`, `LOCALDEX_KEYSTORE_PASSWORD`, `LOCALDEX_KEY_ALIAS`, and `LOCALDEX_KEY_PASSWORD` outside Git, then run `./gradlew requireReleaseSigning assembleRelease`. See [Release Signing](/docs/building-from-source#release-signing) for Gradle property alternatives and output names. Keep this production key for future releases.
+3. For GitHub Actions, add `LOCALDEX_KEYSTORE_BASE64`, `LOCALDEX_KEYSTORE_PASSWORD`, `LOCALDEX_KEY_ALIAS`, and `LOCALDEX_KEY_PASSWORD` as encrypted repository secrets. The APK workflow stages the keystore privately, verifies the APK, and removes the temporary keystore. Release publication requires complete credentials.
+4. Leave these credentials unset for F-Droid builds so the store receives `LocalDeX-v1.0.0-universal-unsigned.apk` and can apply its own signing process.
 
 ### 2. Complete Fastlane Graphics & Metadata
 
