@@ -72,6 +72,7 @@ data class AdbMessage(
         const val A_SYNC = 0x434e5953 // "SYNC"
         const val A_CNXN = 0x4e584e43 // "CNXN"
         const val A_AUTH = 0x48545541 // "AUTH"
+        const val A_STLS = 0x534c5453 // "STLS"
         const val A_OPEN = 0x4e45504f // "OPEN"
         const val A_OKAY = 0x59414b4f // "OKAY"
         const val A_CLSE = 0x45534c43 // "CLSE"
@@ -84,6 +85,7 @@ data class AdbMessage(
 
         // ADB Version & Max Payload
         const val ADB_VERSION = 0x01000000 // 1.0.0
+        const val TLS_VERSION = 0x01000000
         const val MAX_PAYLOAD = 1024 * 1024 // 1 MB
 
         fun readFrom(input: InputStream): AdbMessage {
