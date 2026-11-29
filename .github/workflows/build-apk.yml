@@ -41,8 +41,42 @@ jobs:
       - name: Run Unit Tests
         run: ./gradlew test --stacktrace
 
-      - name: Build Debug & Release APKs
-        run: ./gradlew assembleDebug assembleRelease --stacktrace
+      - name: Test Release Signing Setup
+        run: python3 -m unittest discover -s scripts/tests -v
+
+      - name: Prepare Release Signing
+        id: signing
+        env:
+          LOCALDEX_KEYSTORE_BASE64: ${{ secrets.LOCALDEX_KEYSTORE_BASE64 }}
+          LOCALDEX_KEYSTORE_PASSWORD: ${{ secrets.LOCALDEX_KEYSTORE_PASSWORD }}
+          LOCALDEX_KEY_ALIAS: ${{ secrets.LOCALDEX_KEY_ALIAS }}
+          LOCALDEX_KEY_PASSWORD: ${{ secrets.LOCALDEX_KEY_PASSWORD }}
+          REQUIRE_RELEASE_SIGNING: "${{ contains(github.event.head_commit.message, 'release: v') || contains(github.event.head_commit.message, 'Release: v') }}"
+        run: bash scripts/prepare-release-signing.sh
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Build Release APK
+        env:
+          LOCALDEX_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          LOCALDEX_KEYSTORE_PASSWORD: ${{ secrets.LOCALDEX_KEYSTORE_PASSWORD }}
+          LOCALDEX_KEY_ALIAS: ${{ secrets.LOCALDEX_KEY_ALIAS }}
+          LOCALDEX_KEY_PASSWORD: ${{ secrets.LOCALDEX_KEY_PASSWORD }}
+          SIGNING_CONFIGURED: ${{ steps.signing.outputs.configured }}
+        run: |
+          if [[ "$SIGNING_CONFIGURED" == "true" ]]; then
+            ./gradlew requireReleaseSigning assembleRelease --stacktrace
+          else
+            ./gradlew assembleRelease --stacktrace
+          fi
+
+      - name: Verify Signed Release APK
+        if: steps.signing.outputs.configured == 'true'
+        run: |
+          for apk in app/build/outputs/apk/release/*-universal.apk; do
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          done
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7
@@ -51,27 +85,38 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
       - name: Upload Universal Release APK
+        if: steps.signing.outputs.configured == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: LocalDeX-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: LocalDeX-release-signed-apk
+          path: app/build/outputs/apk/release/*-universal.apk
+
+      - name: Upload Unsigned Release APK
+        if: steps.signing.outputs.configured != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: LocalDeX-release-unsigned-apk
+          path: app/build/outputs/apk/release/*-universal-unsigned.apk
 
       - name: Extract Release Tag
         id: extract_tag
         if: "${{ contains(github.event.head_commit.message, 'release: v') || contains(github.event.head_commit.message, 'Release: v') }}"
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          TAG=$(echo "${{ github.event.head_commit.message }}" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?' | head -n1)
-          if [ -z "$TAG" ]; then
-            TAG=$(echo "${{ github.event.head_commit.message }}" | sed -n 's/.*[rR]elease: *\([^ ]*\).*/\1/p' | head -n1)
-          fi
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          TAG=$(printf '%s\n' "$COMMIT_MESSAGE" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?' | head -n1)
+          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
-        if: "${{ (contains(github.event.head_commit.message, 'release: v') || contains(github.event.head_commit.message, 'Release: v')) && steps.extract_tag.outputs.tag != '' }}"
+        if: "${{ steps.signing.outputs.configured == 'true' && (contains(github.event.head_commit.message, 'release: v') || contains(github.event.head_commit.message, 'Release: v')) && steps.extract_tag.outputs.tag != '' }}"
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.extract_tag.outputs.tag }}
           name: Release ${{ steps.extract_tag.outputs.tag }}
-          files: app/build/outputs/apk/release/*.apk
+          files: app/build/outputs/apk/release/*-universal.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Remove Temporary Signing Keystore
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/localdex-release.jks"
