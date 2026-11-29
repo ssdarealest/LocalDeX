@@ -31,7 +31,7 @@ Builds:
     subdir: app
     gradle:
       - yes
-    output: build/outputs/apk/release/LocalDeX-v1.0.0-universal.apk
+    output: build/outputs/apk/release/LocalDeX-v1.0.0-universal-unsigned.apk
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
