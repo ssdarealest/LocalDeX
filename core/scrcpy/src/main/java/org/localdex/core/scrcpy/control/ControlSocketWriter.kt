@@ -4,6 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -18,7 +19,8 @@ import java.net.Socket
  */
 class ControlSocketWriter(
     private val host: String = "127.0.0.1",
-    private val port: Int
+    private val port: Int,
+    private val onFailure: (String) -> Unit = {}
 ) : Closeable {
 
     companion object {
@@ -30,15 +32,21 @@ class ControlSocketWriter(
     private val sendChannel = Channel<ControlMessage>(Channel.UNLIMITED)
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private var writerJob: Job? = null
+    private val resourceLock = Any()
 
     suspend fun connect(): Boolean = withContext(Dispatchers.IO) {
         try {
             Log.i(TAG, "Connecting to control socket at $host:$port...")
-            val s = Socket()
+            val s = synchronized(resourceLock) {
+                check(scope.isActive) { "Control transport is closed" }
+                Socket().also { socket = it }
+            }
             s.connect(InetSocketAddress(host, port), 5000)
             s.tcpNoDelay = true
-            socket = s
-            outputStream = s.getOutputStream()
+            synchronized(resourceLock) {
+                check(scope.isActive) { "Control transport was closed while connecting" }
+                outputStream = s.getOutputStream()
+            }
 
             writerJob = scope.launch {
                 try {
@@ -50,11 +58,13 @@ class ControlSocketWriter(
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Writer loop terminated: ${e.message}")
+                    if (isActive) onFailure("Control stream ended: ${e.message}")
                 }
             }
             return@withContext true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to connect to control socket", e)
+            close()
             return@withContext false
         }
     }
@@ -67,10 +77,15 @@ class ControlSocketWriter(
     }
 
     override fun close() {
+        scope.cancel()
         sendChannel.close()
         writerJob?.cancel()
+        val pendingSocket = synchronized(resourceLock) {
+            outputStream = null
+            socket.also { socket = null }
+        }
         try {
-            socket?.close()
+            pendingSocket?.close()
         } catch (ignored: Exception) {}
     }
 }
