@@ -120,6 +120,7 @@ class AudioStreamDecoder(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val resourceLock = Any()
     private var socket: Socket? = null
     private var inputStream: DataInputStream? = null
     private var mediaCodec: MediaCodec? = null
@@ -139,11 +140,17 @@ class AudioStreamDecoder(
     suspend fun connect(): Boolean = withContext(Dispatchers.IO) {
         try {
             Log.i(TAG, "Connecting to audio stream socket at $host:$port...")
-            val s = Socket()
+            val s = synchronized(resourceLock) {
+                check(scope.isActive) { "Audio decoder is closed" }
+                Socket().also { socket = it }
+            }
             s.connect(InetSocketAddress(host, port), 5000)
+            s.soTimeout = 10000
             s.tcpNoDelay = true
-            socket = s
-            inputStream = DataInputStream(s.getInputStream())
+            synchronized(resourceLock) {
+                check(scope.isActive) { "Audio decoder was closed while connecting" }
+                inputStream = DataInputStream(s.getInputStream())
+            }
             return@withContext true
         } catch (e: Exception) {
             Log.w(TAG, "Failed to connect audio stream socket: ${e.message}")
@@ -159,6 +166,7 @@ class AudioStreamDecoder(
         try {
             val dis = inputStream ?: return@withContext false
             val codecId = dis.readInt()
+            socket?.soTimeout = 0
             if (codecId == CODEC_DISABLED || codecId == CODEC_ERROR) {
                 Log.i(TAG, "Server reported audio stream disabled/unavailable (code=$codecId)")
                 close()
@@ -176,11 +184,11 @@ class AudioStreamDecoder(
             Log.i(TAG, "Audio stream connected: codec=${codecType.name}")
 
             val track = audioTrackFactory(SAMPLE_RATE, CHANNEL_COUNT)
-            track.play()
-            audioTrack = track
-
-            isRunning = true
-            startDecodeLoop(dis, codecType, track)
+            synchronized(resourceLock) {
+                if (!installAudioTrack(track)) return@withContext false
+                isRunning = true
+                startDecodeLoop(dis, codecType, track)
+            }
             return@withContext true
         } catch (e: Exception) {
             Log.w(TAG, "Failed to start audio stream decoder: ${e.message}")
@@ -226,11 +234,14 @@ class AudioStreamDecoder(
                             codecType = codecType,
                             configData = if (header.isConfig) packetData else null
                         )
-                        val codec = MediaCodec.createDecoderByType(codecType.mimeType)
-                        codec.configure(format, null, null, 0)
-                        codec.start()
-                        activeCodec = codec
-                        mediaCodec = codec
+                        synchronized(resourceLock) {
+                            check(scope.isActive) { "Audio decoder is closed" }
+                            val codec = MediaCodec.createDecoderByType(codecType.mimeType)
+                            mediaCodec = codec
+                            codec.configure(format, null, null, 0)
+                            codec.start()
+                            activeCodec = codec
+                        }
 
                         if (header.isConfig) {
                             // Config data already supplied as csd-0; wait for first encoded audio frame.
@@ -238,23 +249,24 @@ class AudioStreamDecoder(
                         }
                     }
 
-                    val inIndex = activeCodec.dequeueInputBuffer(10_000)
+                    val decoder = checkNotNull(activeCodec)
+                    val inIndex = decoder.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
-                        val inBuffer = activeCodec.getInputBuffer(inIndex)
+                        val inBuffer = decoder.getInputBuffer(inIndex)
                         if (inBuffer != null) {
                             inBuffer.clear()
                             inBuffer.put(packetData)
                             val flags = if (header.isConfig) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
-                            activeCodec.queueInputBuffer(inIndex, 0, packetData.size, header.pts, flags)
+                            decoder.queueInputBuffer(inIndex, 0, packetData.size, header.pts, flags)
                         }
                     }
 
                     while (isActive && isRunning) {
-                        val outIndex = activeCodec.dequeueOutputBuffer(bufferInfo, 0)
+                        val outIndex = decoder.dequeueOutputBuffer(bufferInfo, 0)
                         when {
                             outIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> break
                             outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                                val outFormat = activeCodec.outputFormat
+                                val outFormat = decoder.outputFormat
                                 val newSampleRate = if (outFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                                     outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                                 } else currentSampleRate
@@ -264,18 +276,14 @@ class AudioStreamDecoder(
                                 if (newSampleRate != currentSampleRate || newChannels != currentChannels) {
                                     currentSampleRate = newSampleRate
                                     currentChannels = newChannels
-                                    try {
-                                        activeTrack.stop()
-                                        activeTrack.release()
-                                    } catch (_: Exception) {}
-                                    activeTrack = audioTrackFactory(newSampleRate, newChannels)
-                                    activeTrack.play()
-                                    audioTrack = activeTrack
+                                    val replacement = audioTrackFactory(newSampleRate, newChannels)
+                                    if (!installAudioTrack(replacement)) throw CancellationException("Audio decoder is closed")
+                                    activeTrack = replacement
                                 }
                             }
                             outIndex >= 0 -> {
                                 if (bufferInfo.size > 0) {
-                                    val outBuffer = activeCodec.getOutputBuffer(outIndex)
+                                    val outBuffer = decoder.getOutputBuffer(outIndex)
                                     if (outBuffer != null) {
                                         val pcm = ByteArray(bufferInfo.size)
                                         outBuffer.position(bufferInfo.offset)
@@ -284,7 +292,7 @@ class AudioStreamDecoder(
                                         activeTrack.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
                                     }
                                 }
-                                activeCodec.releaseOutputBuffer(outIndex, false)
+                                decoder.releaseOutputBuffer(outIndex, false)
                             }
                         }
                     }
@@ -302,32 +310,47 @@ class AudioStreamDecoder(
         }
     }
 
+    private fun installAudioTrack(track: AudioTrack): Boolean = synchronized(resourceLock) {
+        if (!scope.isActive) {
+            releaseAudioTrack(track)
+            false
+        } else {
+            releaseAudioTrack(audioTrack)
+            // Publish before play(), so an initialization failure is cleaned up too.
+            audioTrack = track
+            track.play()
+            true
+        }
+    }
+
+    private fun releaseAudioTrack(track: AudioTrack?) {
+        try { track?.stop() } catch (_: Exception) {}
+        try { track?.release() } catch (_: Exception) {}
+    }
+
     override fun close() {
+        scope.cancel()
         isRunning = false
         decodeJob?.cancel()
         decodeJob = null
-
+        val resources = synchronized(resourceLock) {
+            isRunning = false
+            Triple(socket, mediaCodec, audioTrack).also {
+                socket = null
+                inputStream = null
+                mediaCodec = null
+                audioTrack = null
+            }
+        }
         try {
-            mediaCodec?.stop()
+            resources.first?.close()
         } catch (_: Exception) {}
         try {
-            mediaCodec?.release()
-        } catch (_: Exception) {}
-        mediaCodec = null
-
-        try {
-            audioTrack?.stop()
+            resources.second?.stop()
         } catch (_: Exception) {}
         try {
-            audioTrack?.release()
+            resources.second?.release()
         } catch (_: Exception) {}
-        audioTrack = null
-
-        try {
-            socket?.close()
-        } catch (_: Exception) {}
-        socket = null
-        inputStream = null
-        scope.cancel()
+        releaseAudioTrack(resources.third)
     }
 }
