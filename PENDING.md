@@ -6,7 +6,7 @@ This document tracks **everything remaining to make LocalDeX production-ready en
 
 ## 1. Critical Runtime & Protocol Blockers
 
-These gaps were identified directly in the codebase and must be resolved before end-to-end pairing, streaming, and desktop interaction will work reliably on real devices.
+The following sections record completed protocol fixes. Physical-device validation is still required before treating pairing, streaming, and desktop interaction as verified on Galaxy hardware (section 4.1).
 
 ### 1.1 Implement Real Android 11+ SPAKE2+ Wireless Debugging Pairing (`:core:adb`) — ✅ Implemented (Unit-Tested; Hardware Validation in 4.1)
 - **Completed:**
@@ -19,7 +19,7 @@ These gaps were identified directly in the codebase and must be resolved before 
   - [x] Updated `ScrcpyServerManager.buildServerCommand()` to pass `scid`, `tunnel_forward=true`, `send_dummy_byte=true` (removing invalid `port=27183`) and added `ScrcpyServerManager.socketDestination()`.
   - [x] Added `ScrcpyLoopbackBridge.kt` listening on an ephemeral `127.0.0.1` TCP port and forwarding bidirectionally in FIFO accept order to `AdbConnection.openStream("localabstract:scrcpy...")` (`ScrcpyLoopbackBridgeTest.kt`).
   - [x] Fixed `AdbConnection` to fail pending `openStream()` calls immediately on `A_CLSE` rejection and always clean up sockets in `close()` (`AdbConnectionTest.kt`).
-  - [x] Updated `VideoStreamDecoder` to split `connect()` (dummy byte consumption) from `startStreaming()`, fixed resource cleanup on startup failure, and updated `DexViewerActivity.surfaceCreated()` to open Video -> Audio (if enabled) -> Control sockets in strict `DesktopConnection.open()` order before decoding headers concurrently (`VideoStreamDecoderTest.kt`).
+  - [x] Split `VideoStreamDecoder.connect()` (dummy byte consumption) from `startStreaming()` and fixed startup cleanup. `DexSessionService` now owns `ScrcpyStreamSession`, which opens Video -> Audio (if enabled) -> Control once before decoding headers concurrently (`VideoStreamDecoderTest.kt`, `ScrcpyStreamSessionTest.kt`).
   - [x] Enforced `EXPECTED_SERVER_SHA256` verification in `ScrcpyServerManager.ensureServerDeployed()` (`ScrcpyServerManagerTest.kt`).
 
 ### 1.3 Fix `ControlMessage.Scroll` Wire Encoding (`:core:scrcpy`) — ✅ Implemented
@@ -36,7 +36,12 @@ These gaps were identified directly in the codebase and must be resolved before 
 ### 1.5 Implement Loopback Audio Stream Consumer (`:core:scrcpy`, `:app`) — ✅ Implemented
 - **Completed:**
   - [x] Created `AudioStreamDecoder` in `:core:scrcpy` reading the 4-byte scrcpy audio codec ID (`OPUS`, `AAC`, `FLAC`, `RAW`, plus disabled/error handling), decoding compressed streams via `MediaCodec` and writing low-latency PCM (48 kHz stereo) to `AudioTrack` (`AudioStreamDecoderTest.kt`).
-  - [x] Wired `AudioStreamDecoder` connect/stream/teardown lifecycle cleanly into `DexViewerActivity` whenever `activeProfile.audioEnabled == true`.
+  - [x] Wired `AudioStreamDecoder` connect/stream/teardown lifecycle into the service-owned `ScrcpyStreamSession` whenever the profile enables audio.
+
+### 1.6 Negotiate ADB TLS & Enforce Stream Flow Control (`:core:adb`) — ✅ Implemented
+- **Completed:**
+  - [x] Negotiated plaintext `CNXN` -> `STLS` -> TLS 1.3 before reading encrypted `CNXN`; reject plaintext fallback for Wireless Debugging (`AdbTlsConnectionTest.kt`).
+  - [x] Serialized per-stream writes, waited for `OKAY` credits, honored the peer payload limit, and unblocked pending writers on closure (`AdbFlowControlTest.kt`).
 
 ---
 
@@ -62,6 +67,18 @@ These gaps were identified directly in the codebase and must be resolved before 
   - [x] Persisted `InputMode` across viewer sessions via `DisplayProfileRepository.inputModeFlow` / `saveInputMode` and implemented `DexViewerActivity.surfaceChanged()` to sync dimensions and keep immersive system bars hidden.
   - [x] Removed unused `Navigation.kt` and added custom adaptive vector launcher icons (`mipmap-anydpi-v26/ic_launcher*.xml`) plus monochrome `@drawable/ic_dex_notification`.
 
+### 2.4 Preserve Sessions Across Viewer Recreation & Cancel Startup (`:app`, `:core:scrcpy`) — ✅ Implemented
+- **Completed:**
+  - [x] Kept streaming sockets in `DexSessionService` / `ScrcpyStreamSession`; attach/detach viewer surfaces without reconnecting scrcpy, with a fallback decoding surface while minimized.
+  - [x] Made Stop cancel startup, retained terminal errors on the Home screen, propagated server/video/control failure, and cleaned up late socket/audio allocations.
+  - [x] Added `DexSessionServiceTest`, `VideoSurfaceLifecycleTest`, `ScrcpyStreamSessionTest`, and `ScrcpyStreamShutdownTest` regressions.
+
+### 2.5 Software Keyboard Input (`:app`, `:core:scrcpy`) — ✅ Implemented
+- **Completed:**
+  - [x] Added `DexSurfaceView` input connection with composing drafts, batch selection notifications, local Backspace/Forward Delete, grapheme-aware caret restoration, and draft completion before external desktop interaction or Back.
+  - [x] Added bounded ASCII text packets and Unicode clipboard-paste framing for scrcpy v3.1, with the clipboard replacement and remote-editor context limitations documented.
+  - [x] Added `DexInputConnectionTest`, `DexViewerImeTest`, and `TextInputProtocolTest`; native Android text shaping covers combining-character cursor movement.
+
 ---
 
 ## 3. Testing, CI/CD & Documentation Sync
@@ -70,16 +87,25 @@ These gaps were identified directly in the codebase and must be resolved before 
 - **Completed:**
   - [x] Added loopback socket / mock stream tests across `:core:adb` and `:core:scrcpy`: `Spake25519Test`, `AdbPairingClientTest`, `AdbConnectionTest`, `ScrcpyLoopbackBridgeTest`, `ScrcpyServerManagerTest`, `VideoStreamDecoderTest`, `AudioStreamDecoderTest`, `ControlSocketWriterTest`, and `InputEngineTest`.
   - [x] Added `:app` tests for `DisplayProfileRepository` (`PreferenceDataStoreFactory` serialization) and Compose UI state rendering (`HeroStatusCardTest` and `SetupWizardSheetTest` with Robolectric).
+  - [x] After the session reliability, IME, and signing changes on 2026-11-29: 105 debug Android unit tests passed with zero failures, errors, or skips; `test lintDebug assembleDebug` and signed/unsigned release builds passed. Release signing setup has five passing Python behavioral tests. See the implementation records in `docs/superpowers/plans/` for evidence and device follow-ups.
 
 ### 3.2 Add Continuous Integration for PRs & Website (`/.github/workflows/`) — ✅ Implemented
 - **Completed:**
   - [x] Added `.github/workflows/ci.yml` running `./gradlew test --stacktrace` + `./gradlew lintDebug --stacktrace` and `website/` `pnpm install --frozen-lockfile && pnpm sync:docs:check && pnpm types:check && pnpm build` on every `push` to `main` and `pull_request`.
+  - [x] Added release signing setup tests to Android CI and the APK build workflow.
 
 ### 3.3 Website Assets & Docs Synchronization (`website/`, `docs/`) — 🚧 Partially Completed
 - **Completed:**
   - [x] Added `website/scripts/sync-docs.mjs` (`sync:docs`, `sync:docs:check`, `prebuild`) keeping `docs/guide/` + `docs/TECHNICAL.md` synchronized into `website/content/docs/` while skipping cleanly on standalone `website/` builds where `../docs` is absent, enforced via CI.
 - **Remaining:**
   - [ ] Replace the hero placeholder in `website/app/(home)/page.tsx` with a `1280 × 1150 px` screenshot/graphic saved at `website/public/hero.png`.
+
+### 3.4 Release Signing & Publication Guards (`:app`, `scripts/`, `.github/workflows/`) — ✅ Implemented
+- **Completed:**
+  - [x] Read signing credentials from environment variables or Gradle properties; absent credentials produce an explicitly unsigned release, partial configuration fails, and publication preflight rejects Android Debug certificates.
+  - [x] Staged GitHub signing secrets in a private temporary keystore, verified signed APKs before publication, and removed the staged key afterward. Confirmed signed/unsigned output behavior locally using a temporary test-only identity.
+- **Remaining:**
+  - [ ] Supply and securely retain the maintainer's production signing identity and configure the four repository secrets documented in `docs/guide/building-from-source.md` before publishing a release.
 
 ---
 
@@ -92,6 +118,8 @@ These gaps were identified directly in the codebase and must be resolved before 
      - **Galaxy Z Fold Series (Z Fold 3–6):** Verify `FoldablePostureTracker` Cover/Inner banner switching and `TABLETOP` Flex Mode layout above `hingeBounds.top`.
      - **Galaxy Note / S Ultra / Tab S:** Verify S-Pen 4096-level pressure, air hover, eraser/side button right-click, USB/BT mouse Pointer Capture, and gamepad navigation.
      - **Galaxy Z Flip & Non-DeX Devices:** Verify AOSP Freeform Desktop fallback via `force_desktop_mode_on_external_displays`.
+  2. Verify Home/resume, surface recreation during orientation/folding, decoder output-surface switching on real hardware, Stop during startup, and recovery from Wireless Debugging/server failure.
+  3. Test Samsung Keyboard and other IMEs against desktop editors: composing candidates, selected-draft deletion, Enter/Tab, combining marks/emoji, Back, and rapid consecutive Unicode clipboard pastes. Confirm clipboard replacement and target-app paste restrictions match the guide.
 
 ### 4.2 F-Droid & IzzyOnDroid Store Inclusion
 - **Plan / Approach:**
