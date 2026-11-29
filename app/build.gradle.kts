@@ -1,8 +1,47 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.cert.X509Certificate
+import javax.naming.ldap.LdapName
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+fun releaseSigningValue(environment: String, property: String): String? =
+    providers.environmentVariable(environment).orElse(providers.gradleProperty(property)).orNull?.takeIf { it.isNotEmpty() }
+
+val releaseStorePath = releaseSigningValue("LOCALDEX_KEYSTORE_PATH", "localdex.signing.keystorePath")
+val releaseStorePassword = releaseSigningValue("LOCALDEX_KEYSTORE_PASSWORD", "localdex.signing.storePassword")
+val releaseKeyAlias = releaseSigningValue("LOCALDEX_KEY_ALIAS", "localdex.signing.keyAlias")
+val releaseKeyPassword = releaseSigningValue("LOCALDEX_KEY_PASSWORD", "localdex.signing.keyPassword")
+val signingValues = listOf(releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val hasReleaseSigning = signingValues.all { it != null }
+check(signingValues.all { it == null } || hasReleaseSigning) {
+    "Incomplete release signing configuration. Set LOCALDEX_KEYSTORE_PATH, LOCALDEX_KEYSTORE_PASSWORD, LOCALDEX_KEY_ALIAS, and LOCALDEX_KEY_PASSWORD together."
+}
+
+val requireReleaseSigning = tasks.register("requireReleaseSigning") {
+    group = "verification"
+    description = "Require a usable, non-debug signing identity before publishing a release."
+    doLast {
+        check(hasReleaseSigning) { "Release signing credentials are required for publication. Unsigned builds can use assembleRelease alone." }
+        val store = KeyStore.getInstance(file(checkNotNull(releaseStorePath)), checkNotNull(releaseStorePassword).toCharArray())
+        check(store.isKeyEntry(releaseKeyAlias)) { "The configured release signing alias is not a private key entry." }
+        check(store.getKey(releaseKeyAlias, checkNotNull(releaseKeyPassword).toCharArray()) is PrivateKey) {
+            "The configured release signing key is unavailable."
+        }
+        val certificate = store.getCertificate(releaseKeyAlias) as? X509Certificate
+            ?: error("A release signing certificate is required.")
+        check(LdapName(certificate.subjectX500Principal.name).rdns.none {
+            it.type.equals("CN", ignoreCase = true) && it.value.toString().equals("Android Debug", ignoreCase = true)
+        }) { "Android Debug certificates cannot sign LocalDeX releases." }
+    }
+}
+
+if (hasReleaseSigning) {
+    tasks.matching { it.name == "validateSigningRelease" }.configureEach { dependsOn(requireReleaseSigning) }
 }
 
 android {
@@ -23,6 +62,15 @@ android {
         }
     }
 
+    if (hasReleaseSigning) {
+        signingConfigs.create("release") {
+            storeFile = file(checkNotNull(releaseStorePath))
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -36,7 +84,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug") // Default for unsigned/local release builds
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
         }
     }
 
@@ -73,9 +121,10 @@ kotlin {
 
 androidComponents {
     onVariants { variant ->
+        val signingSuffix = if (variant.buildType == "release" && !hasReleaseSigning) "-unsigned" else ""
         variant.outputs.forEach { output ->
             output.outputFileName.set(
-                output.versionName.map { version -> "LocalDeX-v$version-universal.apk" }
+                output.versionName.map { version -> "LocalDeX-v$version-universal$signingSuffix.apk" }
             )
         }
     }
