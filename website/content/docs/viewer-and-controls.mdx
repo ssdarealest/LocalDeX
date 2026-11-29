@@ -24,7 +24,7 @@ Overlaid on top of the DeX stream is a translucent, draggable **Session Pill Too
 | :--- | :--- | :--- |
 | **Mouse / Touch** | **Toggle Input Mode** | Switches dynamically between **Virtual Trackpad** and **Direct Touch**, and persists your choice across sessions. |
 | **Hand / Pan** | **Lock / Release Mouse Pointer** | Toggles Android Pointer Capture (`requestPointerCapture` / `releasePointerCapture`) for hardware mice. Highlighted when pointer lock is active. |
-| **Keyboard** | **Show / Hide Soft Keyboard** | Toggles Android's on-screen IME keyboard using `WindowInsetsCompat.Type.ime()`. |
+| **Keyboard** | **Show / Hide Soft Keyboard** | Focuses the viewer's IME input connection and toggles Android's on-screen keyboard. |
 | **Close (Red)** | **Stop DeX** | Stops `DexSessionService`, closes sockets/decoder, and exits `DexViewerActivity`. |
 
 ## Input Modes & Peripherals
@@ -64,6 +64,10 @@ Connect any Bluetooth or USB mouse:
 - **Releasing Pointer Capture:** Tap the pill button again or press the Android **Back** button/gesture once.
 
 ### 5. Physical Keyboard & System Back Navigation
+
+The pill's keyboard button also supports Android software keyboards. Composing text stays in a local draft until the keyboard commits it or finishes composition, so candidate updates do not duplicate text on the desktop. Enter, Backspace, forward delete, and next/previous-field actions are forwarded as desktop keys. Pending text is committed before a mouse/touch action moves the desktop caret.
+
+ASCII text uses direct scrcpy text injection. Non-ASCII text uses clipboard-and-paste because scrcpy's key-character injection cannot represent every character. **This replaces the device clipboard.** Paste may be blocked by the target application, including some password fields. Commits larger than the scrcpy clipboard limit (262,130 UTF-8 bytes) are rejected. The viewer does not read the remote editor's text or selection, so IME context is limited to the current uncommitted draft.
 
 - **Keyboard pass-through:** Hardware keyboard `KeyEvent` presses and releases (`keyCode`, `repeatCount`, `metaState`) are forwarded directly to DeX.
 - **System Back forwarding:** Pressing Android's Back button or swipe-back gesture does **not** close the viewer:
