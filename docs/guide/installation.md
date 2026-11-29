@@ -39,6 +39,8 @@ Download the universal APK from GitHub Releases or build it from source:
 - **Release build (`org.localdex`):** `LocalDeX-v1.0.0-universal.apk` (R8-shrunk universal release).
 - **Debug build (`org.localdex.debug`):** `LocalDeX-v1.0.0-debug-universal.apk` (installable alongside release builds due to the `.debug` suffix).
 
+Source builds and CI artifacts without release signing credentials produce `LocalDeX-v1.0.0-universal-unsigned.apk`. This file must be signed before installation. Use the signed release or debug APK for sideloading; see [Release Signing](./building-from-source.md#release-signing) to sign your own build.
+
 ### 2. Sideload on Device or via ADB
 
 On your phone or tablet, open the downloaded APK and allow installation from your browser or file manager if prompted.
