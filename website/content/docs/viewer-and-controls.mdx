@@ -12,6 +12,8 @@ When you tap **Start DeX**, `DexSessionService` connects to loopback ADB, verifi
 - **Resume Viewer:** Tap **Resume Viewer** on the Home screen's floating action buttons or tap the persistent notification (`DeX Active on Display #N`).
 - **Stop Session:** Tap **Stop DeX** on the Home screen, **Stop Session** in the notification, the red **Close** button in the Floating Pill, or tap the active Quick Settings tile.
 
+The foreground service keeps the stream connections while the viewer is minimized or its rendering surface is recreated. Returning to the viewer attaches a surface to the running session. Stopping also cancels an in-progress launch. If the server or video/control transport fails, check the error on the Home screen and start a new session; reopening the viewer does not reconnect a failed session.
+
 ## Floating Session Pill Toolbar
 
 Overlaid on top of the DeX stream is a translucent, draggable **Session Pill Toolbar**:
