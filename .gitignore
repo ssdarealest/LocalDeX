@@ -14,3 +14,9 @@ build/
 .cxx
 *.apk
 *.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+__pycache__/
