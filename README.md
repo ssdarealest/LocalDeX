@@ -38,6 +38,7 @@ flowchart TD
   - **Direct Touch:** Direct multi-touch interaction with DeX desktop windows.
   - **S-Pen & Stylus:** Precision point-and-click, 4096-level pressure sensitivity pass-through, S-Pen side button for right-click/eraser, and air hover cursor tracking.
   - **Hardware Mouse & Pointer Lock:** Connect any Bluetooth or USB mouse and toggle pointer capture lock to navigate without Android cursor boundary trapping.
+  - **Software Keyboard:** Supports composing text, editing keys, and Unicode paste through the viewer's input connection. Unicode input replaces the device clipboard; see [keyboard behavior and limitations](docs/guide/viewer-and-controls.md#5-physical-keyboard--system-back-navigation).
   - **Gamepad & Controller:** Analog cursor navigation with left stick, smooth scrolling with right stick, D-pad hat mapping, and Button A click injection.
 - **Galaxy Z Fold Awareness:** Integrated Jetpack WindowManager posture tracking. Automatically adapts between Cover screen (`2316x904/380`), Inner screen (`2176x1812/360`), and Tabletop Flex Mode.
 - **One UI Desktop Enhancements:** Enables edge-resizable freeform floating windows (`enable_freeform_support` and `force_resizable_activities`).
@@ -180,7 +181,7 @@ LocalDeX/
 │   │   │   ├── home/          # HomeScreen & Hero Status Card
 │   │   │   ├── profile/       # ProfileEditorSheet & Wireframe Preview
 │   │   │   ├── setup/         # SetupWizardSheet & Desktop Flag Toggles
-│   │   │   └── viewer/        # DexViewerActivity & SessionPillToolbar
+│   │   │   └── viewer/        # DexViewerActivity, DexSurfaceView (IME), SessionPillToolbar
 │   │   └── LocalDeXApp.kt     # Application class
 │   └── AndroidManifest.xml
 ├── core/
@@ -195,14 +196,14 @@ LocalDeX/
 │   └── scrcpy/                # Video streaming demuxer & desktop input engine
 │       └── src/main/java/org/localdex/core/scrcpy/
 │           ├── control/       # ControlMessage, ControlSocketWriter
-│           ├── decoder/       # VideoStreamDecoder (low-latency MediaCodec)
+│           ├── decoder/       # VideoStreamDecoder, AudioStreamDecoder
 │           ├── input/         # InputEngine (Trackpad, Touch, S-Pen, Mouse, Gamepad)
 │           ├── model/         # DisplayProfile & Display presets
-│           └── server/        # ScrcpyServerManager (process spawner & binary verification)
+│           └── server/        # ScrcpyServerManager, ScrcpyLoopbackBridge, ScrcpyStreamSession
 ├── fastlane/metadata/android/ # Triple-T store metadata for F-Droid and IzzyOnDroid
 ├── metadata/                  # F-Droid build recipe template (org.localdex.yml)
 ├── gradle/
-│   └── libs.versions.toml     # Gradle Version Catalog (Kotlin 2.1.0, compileSdk 36)
+│   └── libs.versions.toml     # Gradle Version Catalog (Kotlin 2.4.21, AGP 9.5.3)
 ├── build.gradle.kts           # Root build script
 ├── settings.gradle.kts        # Module inclusions
 ├── LICENSE                    # GNU General Public License v3.0
@@ -217,6 +218,7 @@ LocalDeX/
 ### Prerequisites
 - Linux, macOS, or GitHub Codespaces
 - OpenJDK 17 (`JAVA_HOME`)
+- Gradle 9.9.2 via the checked-in wrapper (`./gradlew`)
 - Android SDK (`compileSdk = 37`, minor API `2`, `build-tools;37.0.0`, `platforms;android-37.2`)
 
 ### Commands
