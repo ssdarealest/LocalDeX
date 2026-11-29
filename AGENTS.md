@@ -30,7 +30,7 @@ LocalDeX/
 │   │   ├── service/           # DexSessionService, PairingReplyReceiver, DexTileService
 │   │   ├── ui/                # MainActivity, HomeScreen, SetupWizardSheet, ProfileEditorSheet
 │   │   │   ├── theme/         # Material 3 Theme (DeX Cobalt seed #3B66F5, OLED dark mode)
-│   │   │   └── viewer/        # DexViewerActivity, SessionPillToolbar
+│   │   │   └── viewer/        # DexViewerActivity, DexSurfaceView (IME), SessionPillToolbar
 │   │   └── LocalDeXApp.kt     # Application class (Notification channels & BouncyCastle setup)
 │   └── AndroidManifest.xml
 ├── core/
@@ -45,13 +45,13 @@ LocalDeX/
 │   └── scrcpy/                # Streaming demuxer & desktop input engine
 │       └── src/main/java/org/localdex/core/scrcpy/
 │           ├── control/       # ControlMessage, ControlSocketWriter
-│           ├── decoder/       # VideoStreamDecoder (low-latency MediaCodec pipeline)
+│           ├── decoder/       # VideoStreamDecoder, AudioStreamDecoder
 │           ├── input/         # InputEngine (Trackpad, Direct Touch, Hardware Mouse/Keyboard)
 │           ├── model/         # DisplayProfile (presets, DPI, and logical dp viewport math)
-│           └── server/        # ScrcpyServerManager (binary verification & process spawner)
+│           └── server/        # ScrcpyServerManager, ScrcpyLoopbackBridge, ScrcpyStreamSession
 ├── gradle/
 │   ├── libs.versions.toml     # Gradle Version Catalog
-│   └── wrapper/               # Gradle wrapper properties (Gradle 8.11.1)
+│   └── wrapper/               # Gradle wrapper properties (Gradle 9.9.2)
 ├── .github/
 │   ├── dependabot.yml         # Automated dependency bump configuration
 │   └── workflows/             # CI workflow (build-apk.yml)
@@ -64,14 +64,14 @@ LocalDeX/
 
 ## 3. Technology Stack & Dependencies
 
-- **Language:** Kotlin 2.1.0 (100% Kotlin Coroutines + `StateFlow` / `Channel`).
-- **Target SDK:** `compileSdk = 36`, `targetSdk = 36`, `minSdk = 30` (Android 11+).
+- **Language:** Kotlin 2.4.21 (100% Kotlin Coroutines + `StateFlow` / `Channel`).
+- **Android SDK:** `compileSdk = 37`, `compileSdkMinor = 2`, `targetSdk = 36`, `minSdk = 30` (Android 11+); build tools 37.0.0 in CI.
 - **JVM Toolchain:** Java 17 (`sourceCompatibility` & `targetCompatibility`).
 - **UI Framework:** Jetpack Compose with Material 3 Expressive (`androidx.compose.material3`).
-- **Build System:** Gradle 8.11.1 with Kotlin DSL (`*.gradle.kts`) and Version Catalog (`gradle/libs.versions.toml`).
+- **Build System:** Gradle wrapper 9.9.2, Android Gradle Plugin 9.5.3 with built-in Kotlin, Kotlin DSL (`*.gradle.kts`), and Version Catalog (`gradle/libs.versions.toml`).
 - **Loopback Cryptography:** BouncyCastle (`bcprov-jdk18on`, `bcpkix-jdk18on`) & Conscrypt.
 - **Persistence:** Jetpack DataStore Preferences.
-- **Testing:** JUnit 4, Google Truth, MockK, Kotlinx Coroutines Test.
+- **Testing:** JUnit 4, Google Truth, MockK, Kotlinx Coroutines Test, and Robolectric; Python unittest for release signing setup.
 
 ---
 
@@ -80,21 +80,28 @@ LocalDeX/
 ### CLI Commands (Local / Codespaces / CI)
 ```bash
 # Run all unit tests across modules
-gradle test --stacktrace
+./gradlew test --stacktrace
+
+# Check Android lint and release signing setup
+./gradlew lintDebug --stacktrace
+python3 -m unittest discover -s scripts/tests -v
 
 # Build Debug APK
-gradle assembleDebug
+./gradlew assembleDebug
 
-# Build Universal Release APK
-gradle assembleRelease
+# Build Universal Release APK (unsigned without release credentials)
+./gradlew assembleRelease
 
-# Clean build cache
-gradle clean
+# Clean build outputs
+./gradlew clean
 ```
 
 ### APK Output Paths
 - Debug: `app/build/outputs/apk/debug/LocalDeX-v1.0.0-debug-universal.apk`
-- Release: `app/build/outputs/apk/release/LocalDeX-v1.0.0-universal.apk`
+- Unsigned release: `app/build/outputs/apk/release/LocalDeX-v1.0.0-universal-unsigned.apk`
+- Signed release: `app/build/outputs/apk/release/LocalDeX-v1.0.0-universal.apk`
+
+Release signing uses external credentials and never falls back to the Android debug key. Use `./gradlew requireReleaseSigning assembleRelease` for a signed build after configuring all four values described in [Release Signing](docs/guide/building-from-source.md#release-signing). Publication requires signing credentials; F-Droid builds leave them unset.
 
 ---
 
@@ -121,6 +128,7 @@ Every commit **must** follow the Conventional Commits specification:
 - All socket networking, ADB framing, and crypto signing must occur off the main thread (`Dispatchers.IO`).
 - `DexSessionService` must maintain `connectedDevice` and `specialUse` foreground service types declared in `AndroidManifest.xml` for Android 14+ compliance.
 - System Back gestures inside `DexViewerActivity` must be forwarded to Samsung DeX Display ID `N` via `onBackPressedDispatcher.addCallback` rather than closing the viewer prematurely.
+- `DexSessionService` owns `ScrcpyStreamSession` and its video, optional audio, and control connections. Viewers attach/detach rendering surfaces without reopening scrcpy sockets. Stop cancels pending startup and releases late allocations.
 
 ### 5. `scrcpy-server` Binary Invariants
 - The bundled binary in `app/src/main/assets/scrcpy-server` must match `scrcpy-server` v3.1.
