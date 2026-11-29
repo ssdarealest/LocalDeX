@@ -53,6 +53,16 @@ This is a Samsung One UI WindowManager quirk: choosing the native **Split-screen
 
 By design, **Audio Forwarding** is **off by default** so Samsung DeX outputs audio straight through your phone/tablet speakers with zero latency. Enable **Audio Forwarding** in the Profile Editor (`OPUS` / `AAC` / `RAW`) if you specifically want `AudioStreamDecoder` to decode and play scrcpy audio via `AudioTrack`.
 
+### The desktop does not return after minimizing the viewer
+
+Use **Resume Viewer** or tap the persistent session notification. The service keeps the existing stream while the viewer is minimized; reopening it should resume rendering without starting another desktop. If the Home screen shows a session error, check that Wireless Debugging is still enabled and start a new session. If the session still appears active but the display stays black, stop it and retry with H.264 in the profile; note the device, One UI version, and whether changing orientation or folding preceded the problem when reporting it.
+
+### The software keyboard opens but text is missing or the clipboard changes
+
+Tap an editable field on the desktop, then use the pill's **Keyboard** button. While choosing a word or candidate, the text may remain in a local draft until the keyboard commits it. The viewer cannot read text already in the remote field, so keyboard suggestions and surrounding-text context are limited to that draft.
+
+Non-ASCII input uses clipboard paste and replaces the device clipboard. Some target apps, including password fields, can block paste. Try a normal text field to check whether the restriction is specific to that app. See [keyboard behavior and limitations](./viewer-and-controls.md#5-physical-keyboard--system-back-navigation).
+
 ### Mouse cursor hits an invisible screen boundary
 
 Tap the Floating Pill handle and press the **Hand / Pan** button (**Lock Mouse Pointer**) to activate Android Pointer Capture. When locked, raw relative deltas keep moving the DeX cursor freely across the entire virtual display. Press **Back** or tap the button again to release capture.
@@ -62,6 +72,10 @@ Tap the Floating Pill handle and press the **Hand / Pan** button (**Lock Mouse P
 This is intentional: Android Back gestures and hardware Back buttons are intercepted in `DexViewerActivity` so they release Pointer Capture (if active) or navigate **back inside Samsung DeX**. To minimize the viewer, swipe up to Home; to close the session, expand the Floating Pill and tap the red **Stop DeX** icon (or stop via the notification / Quick Settings tile).
 
 ## Installation Issues
+
+### An unsigned release APK will not install
+
+`LocalDeX-v1.0.0-universal-unsigned.apk` is an output for later signing, including F-Droid builds. Download a signed release, install the debug APK, or follow [Release Signing](./building-from-source.md#release-signing) to sign your build. Disabling package verification does not add a missing signature.
 
 ### `INSTALL_FAILED_VERIFICATION_FAILURE` when installing via ADB
 
