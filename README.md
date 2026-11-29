@@ -217,7 +217,7 @@ LocalDeX/
 ### Prerequisites
 - Linux, macOS, or GitHub Codespaces
 - OpenJDK 17 (`JAVA_HOME`)
-- Android SDK (`compileSdk = 36`, `build-tools;36.0.0`, `platforms;android-36`)
+- Android SDK (`compileSdk = 37`, minor API `2`, `build-tools;37.0.0`, `platforms;android-37.2`)
 
 ### Commands
 ```bash
@@ -227,19 +227,22 @@ LocalDeX/
 # Build Debug APK
 ./gradlew assembleDebug
 
-# Build Universal Release APK (ProGuard / R8 shrunk)
+# Build Universal Release APK (unsigned when no release credentials are configured)
 ./gradlew assembleRelease
 ```
 
 ### APK Output Paths
 - **Debug:** `app/build/outputs/apk/debug/LocalDeX-v1.0.0-debug-universal.apk`
-- **Release:** `app/build/outputs/apk/release/LocalDeX-v1.0.0-universal.apk`
+- **Unsigned release:** `app/build/outputs/apk/release/LocalDeX-v1.0.0-universal-unsigned.apk`
+- **Signed release:** `app/build/outputs/apk/release/LocalDeX-v1.0.0-universal.apk`
+
+Release builds never fall back to Android's debug key. To sign, configure `LOCALDEX_KEYSTORE_PATH`, `LOCALDEX_KEYSTORE_PASSWORD`, `LOCALDEX_KEY_ALIAS`, and `LOCALDEX_KEY_PASSWORD`, then run `./gradlew requireReleaseSigning assembleRelease`. See [release signing instructions](docs/guide/building-from-source.md#release-signing) for local credentials and GitHub Actions secrets. Unsigned APKs must be signed before installation.
 
 ### Troubleshooting ADB Installation
 If installation over ADB is blocked with `INSTALL_FAILED_VERIFICATION_FAILURE`:
 ```bash
 adb shell settings put global verifier_verify_adb_installs 0
-adb install -r app/build/outputs/apk/release/LocalDeX-v1.0.0-universal.apk
+adb install -r app/build/outputs/apk/debug/LocalDeX-v1.0.0-debug-universal.apk
 adb shell settings put global verifier_verify_adb_installs 1
 ```
 
