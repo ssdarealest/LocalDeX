@@ -30,10 +30,10 @@ The application runs **100% in pure Kotlin** and never shells out to an external
 
 ### Wire Protocol Framing
 ADB communication follows the standard 24-byte binary packet framing (`AdbMessage.kt`):
-- **Command:** 4-byte integer (`CNXN`, `AUTH`, `OPEN`, `OKAY`, `CLSE`, `WRTE`).
+- **Command:** 4-byte integer (`CNXN`, `STLS`, `AUTH`, `OPEN`, `OKAY`, `CLSE`, `WRTE`).
 - **Arg0 & Arg1:** Stream IDs and protocol versions.
 - **Data Length:** Length of payload in bytes.
-- **Data CRC32:** Unsigned checksum of the payload.
+- **Data Checksum:** Sum of the unsigned payload bytes, stored in a 32-bit field.
 - **Magic:** Bitwise inverted command integer (`command ^ 0xFFFFFFFF`) used for header validation.
 
 ### Pure-Kotlin Cryptography (`AdbCrypto.kt`)
@@ -48,6 +48,18 @@ Android Wireless Debugging enforces mutual TLS authentication:
   - Connection service: `_adb-tls-connect._tcp`
 - **Inline Notification Reply:** During pairing, Android displays a 6-digit PIN on the Wireless Debugging screen. Because navigating away from Developer Options cancels or regenerates the PIN, LocalDeX uses a foreground notification with `RemoteInput` (`PairingReplyReceiver.kt`). The user enters the 6-digit PIN directly in the notification reply field while remaining on the Developer Options screen.
 - **TLS 1.3 SPAKE2+ Pairing Client (`AdbPairingClient.kt`, `Spake25519.kt`, `PairingAuth.kt`):** Exports 64-byte TLS 1.3 keying material via Conscrypt (`"adb-label\0"`), performs SPAKE2+ password-authenticated key exchange over Edwards25519, derives HKDF-SHA256 AES-128-GCM keys, and exchanges encrypted `PeerInfo` packets with `adbd`.
+
+### Connecting After Pairing (`AdbConnection.kt`)
+
+The pairing port accepts TLS immediately. The Wireless Debugging connection port first negotiates the upgrade through ADB packets:
+
+1. LocalDeX opens a loopback TCP socket and sends plaintext `CNXN`.
+2. After receiving `STLS`, it replies with `STLS` and upgrades that socket to TLS 1.3 using its paired client certificate.
+3. It reads the daemon's encrypted `CNXN`, records the peer's maximum payload, and starts the multiplexed reader loop. A TLS connection attempt rejects a plaintext fallback.
+
+### Stream Write Flow Control (`AdbStream.kt`)
+
+The `OKAY` acknowledging `OPEN` permits the first `WRTE`; each subsequent `OKAY` permits one more. Each stream serializes writers and splits payloads at the negotiated peer limit. Closing the stream wakes writers waiting for an acknowledgement so a rejected or stopped connection cannot leave them suspended indefinitely.
 
 ### Self-Healing Permission Grant
 On Android, Wireless Debugging automatically disables itself whenever the phone reboots or disconnects from Wi-Fi. LocalDeX solves this with automated self-healing:
@@ -72,7 +84,7 @@ LocalDeX launches `scrcpy-server` via loopback ADB shell and exposes a local FIF
 CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server \
     3.1 scid=-1 log_level=info tunnel_forward=true send_dummy_byte=true \
     new_display=1920x1080/240 video_codec=h264 video_bit_rate=16000000 max_fps=60 \
-    audio=false control=true stay_awake=true power_off_on_close=false cleanup=true
+    audio=false control=true clipboard_autosync=false stay_awake=true power_off_on_close=false cleanup=true
 ```
 When `scrcpy-server` runs inside `app_process` with shell UID (2000), it has permission to call `DisplayManager.createVirtualDisplay()` with private/trusted flags. Samsung One UI detects this new virtual display and launches Samsung DeX on Display ID `N`.
 
@@ -102,6 +114,14 @@ Android has a developer option for simulated secondary displays (`settings put g
 - **Hardware Zero-Copy Rendering:** Decodes H.264 (AVC) and H.265 (HEVC) video streams using Android's hardware `MediaCodec` configured with `KEY_LOW_LATENCY = 1` and maximum operating rate directly onto a `SurfaceView` without copying bitmap bytes into JVM memory.
 - **Loopback Audio (`AudioStreamDecoder.kt`):** When enabled per profile (`audio=true`), decodes `OPUS`, `AAC`, and `FLAC` packets via `MediaCodec` (or passes `RAW` 48 kHz stereo PCM directly) into a low-latency `AudioTrack`.
 - **Framing Protocol:** LocalDeX demuxes scrcpy packet headers (`PTS`, config/keyframe flags, SPS/PPS configuration frames, and 21-byte fixed-point `Scroll` packets) to keep video, audio, and control streams synchronized.
+
+### Service Ownership & Viewer Recreation (`DexSessionService.kt`, `ScrcpyStreamSession.kt`)
+
+`DexSessionService` owns a `ScrcpyStreamSession` containing the video, optional audio, control writer, and input engine. It connects the socket set once in video → optional audio → control order, then starts the decoders concurrently. The viewer binds to the service and attaches its rendering surface to the existing decoder.
+
+When the viewer's surface disappears, the decoder switches to a fallback surface and discards decoded output. Attaching a new viewer surface resumes rendering over the same transport; it does not reopen the sockets accepted by the running scrcpy process. Audio forwarding, if enabled, remains owned by the service.
+
+Stop cancels startup as well as an active session. Pending sockets and late decoder/audio allocations are closed during cancellation. Server termination or a terminal video/control failure releases session resources and leaves an error visible on the Home screen; recovery starts a new session.
 
 ---
 
@@ -140,6 +160,14 @@ LocalDeX translates Android motion and key events into binary `ControlMessage` p
   - **Right Analog Stick (`AXIS_Z`, `AXIS_RZ`):** Two-axis viewport scrolling.
   - **D-Pad Hat Switch (`AXIS_HAT_X`, `AXIS_HAT_Y`):** Injects directional D-pad key events.
   - **Button A (`KEYCODE_BUTTON_A`):** Acts as Primary Click at cursor position in Trackpad mode.
+
+### 6. Software Keyboard (`DexSurfaceView.kt`)
+
+`DexSurfaceView` exposes a `BaseInputConnection` with a local draft for uncommitted composing text. Candidate updates stay local; commit or finish-composition sends the draft once. Selection changes are reported to the IME after batch edits, and raw Backspace/Forward Delete edit the local draft before forwarding deletion beyond its boundaries. Cursor restoration uses grapheme boundaries so combining marks do not add extra arrow-key movements.
+
+`InputEngine.sendText()` splits ASCII commits into scrcpy text packets of at most 300 bytes. Non-ASCII commits use scrcpy v3.1 `SET_CLIPBOARD` (type 9) with paste enabled, capped at 262,130 UTF-8 bytes. This replaces the device clipboard; the target application can reject paste. The server runs with `clipboard_autosync=false`.
+
+The viewer cannot read the remote editor's text or selection, so the IME sees only the current local draft. Mouse/touch actions, hardware-key navigation, and forwarding Back finish the draft before changing desktop focus. Real keyboard/editor behavior, rapid Unicode pastes, and hardware decoder surface switching still require Galaxy-device validation.
 
 ---
 
