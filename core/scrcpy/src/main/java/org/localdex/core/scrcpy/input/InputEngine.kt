@@ -571,8 +571,20 @@ class InputEngine(
     }
 
     /**
-     * Injects a Back key event directly to Samsung DeX.
+     * Sends an IME commit, using clipboard paste for characters outside ASCII.
      */
+    fun sendText(text: String): Boolean {
+        if (text.isEmpty()) return true
+        if (text.all { it in ' '..'~' || it == '\n' || it == '\t' }) {
+            text.chunked(ControlMessage.MAX_INJECT_TEXT_BYTES).forEach { writer.send(ControlMessage.Text(it)) }
+        } else {
+            if (text.toByteArray(Charsets.UTF_8).size > ControlMessage.MAX_CLIPBOARD_TEXT_BYTES) return false
+            writer.send(ControlMessage.SetClipboard(text))
+        }
+        return true
+    }
+
+    /** Injects a Back key event directly to Samsung DeX. */
     fun sendBackGesture() {
         writer.send(ControlMessage.BackOrScreenOn(ControlMessage.ACTION_DOWN))
         writer.send(ControlMessage.BackOrScreenOn(ControlMessage.ACTION_UP))
