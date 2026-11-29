@@ -22,6 +22,24 @@ import java.io.FileNotFoundException
 class ScrcpyServerManagerTest {
 
     @Test
+    fun serverExit_clearsThePublishedSession() = runBlocking<Unit> {
+        val connection = mockk<AdbConnection>(relaxed = true)
+        val output = Channel<ByteArray>(Channel.UNLIMITED)
+        val stream = mockk<AdbStream>(relaxed = true)
+        every { stream.readChannel } returns output
+        coEvery { connection.openStream(match { it.startsWith("shell:") }) } returns stream
+        val manager = ScrcpyServerManager(mockk(relaxed = true), connection)
+        try {
+            manager.startServer(DisplayProfile.PRESET_1080P)
+            assertThat(manager.sessionInfo.value).isNotNull()
+            output.close()
+            withTimeout(3000) { manager.sessionInfo.first { it == null } }
+        } finally {
+            manager.stopServer()
+        }
+    }
+
+    @Test
     fun buildServerCommand_defaultProfile_usesForwardTunnelAndDummyByte() {
         val profile = DisplayProfile.PRESET_1080P
         val command = ScrcpyServerManager.buildServerCommand(profile)
