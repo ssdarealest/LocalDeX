@@ -1,16 +1,17 @@
 package org.localdex.ui.viewer
 
-import android.content.Context
+import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
 import android.os.Bundle
+import android.os.IBinder
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.SurfaceHolder
-import android.view.SurfaceView
-import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -22,16 +23,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import org.localdex.core.scrcpy.control.ControlSocketWriter
-import org.localdex.core.scrcpy.decoder.AudioStreamDecoder
-import org.localdex.core.scrcpy.decoder.VideoStreamDecoder
 import org.localdex.core.scrcpy.input.InputEngine
 import org.localdex.core.scrcpy.input.InputMode
-import org.localdex.core.scrcpy.server.ScrcpyServerManager
 import org.localdex.data.DisplayProfileRepository
 import org.localdex.service.DexSessionService
 import org.localdex.service.SessionState
@@ -42,13 +37,27 @@ import org.localdex.ui.theme.LocalDeXTheme
 
 class DexViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
 
-    private lateinit var surfaceView: SurfaceView
+    private lateinit var surfaceView: DexSurfaceView
     private lateinit var profileRepository: DisplayProfileRepository
-    private var videoDecoder: VideoStreamDecoder? = null
-    private var audioDecoder: AudioStreamDecoder? = null
-    private var controlWriter: ControlSocketWriter? = null
     private var inputEngine: InputEngine? = null
-    private var streamStartupJob: Job? = null
+    private var sessionService: DexSessionService? = null
+    private var serviceBound = false
+    private var surfaceReady = false
+    private var attachedSurface: Surface? = null
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            sessionService = (binder as? DexSessionService.LocalBinder)?.service
+            attachViewerSurface()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            sessionService = null
+            attachedSurface = null
+            inputEngine = null
+            finish()
+        }
+    }
 
     private val inputModeState = MutableStateFlow(InputMode.TRACKPAD)
     private val isPointerCapturedState = MutableStateFlow(false)
@@ -61,6 +70,15 @@ class DexViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
             profileRepository.inputModeFlow.collect { savedMode ->
                 inputModeState.value = savedMode
                 inputEngine?.inputMode = savedMode
+            }
+        }
+        lifecycleScope.launch {
+            DexSessionService.sessionState.collect { state ->
+                when (state) {
+                    is SessionState.Running -> attachViewerSurface()
+                    is SessionState.Idle, is SessionState.Error -> finish()
+                    is SessionState.Starting -> Unit
+                }
             }
         }
 
@@ -77,7 +95,9 @@ class DexViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         // 1. Hardware-accelerated SurfaceView for zero-copy MediaCodec rendering
-        surfaceView = SurfaceView(this).apply {
+        surfaceView = DexSurfaceView(this).apply {
+            onText = { inputEngine?.sendText(it) ?: false }
+            onKey = { inputEngine?.onKeyEvent(it) ?: false }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -144,12 +164,14 @@ class DexViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (surfaceView.hasPointerCapture()) {
                 surfaceView.releasePointerCapture()
             } else {
+                surfaceView.finishAndRestartInput()
                 inputEngine?.sendBackGesture()
             }
         }
 
         // 4. Touch & Generic Motion Dispatch Interceptor (Supports S-Pen stylus, mouse, and gestures)
         surfaceView.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) surfaceView.finishAndRestartInput()
             inputEngine?.onTouchEvent(
                 event = event,
                 viewWidth = surfaceView.width,
@@ -159,6 +181,7 @@ class DexViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         surfaceView.setOnGenericMotionListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS) surfaceView.finishAndRestartInput()
             inputEngine?.onGenericMotionEvent(
                 event = event,
                 viewWidth = surfaceView.width,
@@ -168,6 +191,7 @@ class DexViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         surfaceView.setOnCapturedPointerListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS) surfaceView.finishAndRestartInput()
             inputEngine?.handleHardwareMouseEvent(
                 event = event,
                 viewWidth = surfaceView.width,
@@ -206,55 +230,37 @@ class DexViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
         windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
     }
 
+    override fun onStart() {
+        super.onStart()
+        // The foreground service already owns the live session. A stale viewer
+        // must not create a new, idle service just by binding to it.
+        serviceBound = bindService(Intent(this, DexSessionService::class.java), serviceConnection, 0)
+        if (!serviceBound) finish()
+    }
+
+    override fun onStop() {
+        unbindSessionService()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        unbindSessionService()
+        super.onDestroy()
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) {
-        teardownStreams()
+        surfaceReady = true
+        attachViewerSurface()
+    }
 
-        val runningInfo = (DexSessionService.sessionState.value as? SessionState.Running)?.sessionInfo
-        val profile = runningInfo?.profile ?: DexSessionService.activeProfile
-        val port = runningInfo?.localPort ?: ScrcpyServerManager.DEFAULT_SCRCPY_PORT
-
-        streamStartupJob = lifecycleScope.launch(Dispatchers.IO) {
-            // scrcpy DesktopConnection.open() accepts video -> (optional audio) -> control sockets
-            // before sending stream headers, so open sockets in strict FIFO order first.
-            val decoder = VideoStreamDecoder(
-                port = port,
-                surface = holder.surface
-            )
-            if (!decoder.connect()) {
-                return@launch
-            }
-            videoDecoder = decoder
-
-            val audio = if (profile.audioEnabled) {
-                AudioStreamDecoder(port = port).takeIf { it.connect() }?.also {
-                    audioDecoder = it
-                }
-            } else null
-
-            val writer = ControlSocketWriter(port = port)
-            if (writer.connect()) {
-                controlWriter = writer
-                inputEngine = InputEngine(
-                    writer = writer,
-                    displayWidth = profile.width,
-                    displayHeight = profile.height,
-                    inputMode = inputModeState.value
-                )
-            }
-
-            // Now all sockets are accepted and scrcpy-server begins streaming video + audio headers.
-            launch {
-                if (!decoder.startStreaming()) {
-                    decoder.close()
-                }
-            }
-            if (audio != null) {
-                launch {
-                    if (!audio.startStreaming()) {
-                        audio.close()
-                    }
-                }
-            }
+    private fun attachViewerSurface() {
+        val service = sessionService ?: return
+        if (!surfaceReady) return
+        val surface = surfaceView.holder.surface
+        if (!surface.isValid) return
+        inputEngine = service.attachViewer(surface)?.also {
+            it.inputMode = inputModeState.value
+            attachedSurface = surface
         }
     }
 
@@ -266,22 +272,30 @@ class DexViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        teardownStreams()
+        surfaceReady = false
+        detachViewerSurface()
     }
 
-    private fun teardownStreams() {
-        streamStartupJob?.cancel()
-        streamStartupJob = null
-        videoDecoder?.close()
-        videoDecoder = null
-        audioDecoder?.close()
-        audioDecoder = null
-        controlWriter?.close()
-        controlWriter = null
+    private fun detachViewerSurface() {
+        surfaceView.finishAndRestartInput()
+        attachedSurface?.let { sessionService?.detachViewer(it) }
+        attachedSurface = null
         inputEngine = null
     }
 
+    private fun unbindSessionService() {
+        detachViewerSurface()
+        if (serviceBound) {
+            unbindService(serviceConnection)
+            serviceBound = false
+        }
+        sessionService = null
+    }
+
+    // Back is excluded here and handled by the onBackPressedDispatcher callback above.
+    @SuppressLint("GestureBackNavigation")
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_BACK) surfaceView.finishAndRestartInput()
         if (keyCode != KeyEvent.KEYCODE_BACK && inputEngine?.onKeyEvent(event) == true) {
             return true
         }
@@ -300,9 +314,11 @@ class DexViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
         val isImeVisible = ViewCompat.getRootWindowInsets(window.decorView)
             ?.isVisible(WindowInsetsCompat.Type.ime()) == true
         if (isImeVisible) {
+            surfaceView.finishAndRestartInput()
             windowInsetsController.hide(WindowInsetsCompat.Type.ime())
         } else {
-            windowInsetsController.show(WindowInsetsCompat.Type.ime())
+            surfaceView.requestFocus()
+            surfaceView.post { windowInsetsController.show(WindowInsetsCompat.Type.ime()) }
         }
     }
 
