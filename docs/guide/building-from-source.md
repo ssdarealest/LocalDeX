@@ -14,8 +14,8 @@ LocalDeX is structured as a multi-module Android Gradle project written in 100% 
 ## Prerequisites
 
 - **JDK:** OpenJDK 17 (`JAVA_HOME`)
-- **Gradle:** Wrapper 8.11.1 (`./gradlew` or `gradle`)
-- **Android SDK:** `compileSdk = 36`, `build-tools;36.0.0`, `platforms;android-36`
+- **Gradle:** Wrapper 9.9.2 (`./gradlew`)
+- **Android SDK:** `compileSdk = 37`, minor API `2`, `build-tools;37.0.0`, `platforms;android-37.2`
 
 ## Build & Test Commands
 
@@ -26,14 +26,39 @@ LocalDeX is structured as a multi-module Android Gradle project written in 100% 
 # Build Universal Debug APK
 ./gradlew assembleDebug
 
-# Build Universal Release APK (R8 / ProGuard minified)
+# Build Universal Release APK (R8 / ProGuard minified; unsigned without credentials)
 ./gradlew assembleRelease
 ```
 
 ### Output APK Paths
 
 - **Debug:** `app/build/outputs/apk/debug/LocalDeX-v1.0.0-debug-universal.apk`
-- **Release:** `app/build/outputs/apk/release/LocalDeX-v1.0.0-universal.apk`
+- **Unsigned release:** `app/build/outputs/apk/release/LocalDeX-v1.0.0-universal-unsigned.apk`
+- **Signed release:** `app/build/outputs/apk/release/LocalDeX-v1.0.0-universal.apk`
+
+## Release Signing
+
+Debug builds use the normal Android debug key. Release builds never fall back to it. With no signing credentials, `assembleRelease` produces an unsigned APK for a store to sign; it cannot be installed directly. Partial signing configuration fails rather than silently producing a different artifact.
+
+For a developer-signed release, supply all four values outside Git:
+
+| Environment variable | Optional Gradle property | Purpose |
+| :--- | :--- | :--- |
+| `LOCALDEX_KEYSTORE_PATH` | `localdex.signing.keystorePath` | Absolute path to your existing release keystore |
+| `LOCALDEX_KEYSTORE_PASSWORD` | `localdex.signing.storePassword` | Keystore password |
+| `LOCALDEX_KEY_ALIAS` | `localdex.signing.keyAlias` | Private key alias |
+| `LOCALDEX_KEY_PASSWORD` | `localdex.signing.keyPassword` | Private key password |
+
+Environment variables take precedence. Keep property values in a private user-level Gradle properties file, not the repository, and avoid passing production passwords on the command line. Keystores and `keystore.properties` are ignored by Git.
+
+```bash
+# After supplying the four variables securely in your shell:
+./gradlew requireReleaseSigning assembleRelease
+```
+
+The preflight validates the keystore/key and rejects Android Debug certificates. Configured release signing also runs this preflight automatically before Android's signing validation. Keep the same production key for future updates; this project does not generate one for you.
+
+For GitHub Actions, configure these repository secrets: `LOCALDEX_KEYSTORE_BASE64` (the base64-encoded keystore file), `LOCALDEX_KEYSTORE_PASSWORD`, `LOCALDEX_KEY_ALIAS`, and `LOCALDEX_KEY_PASSWORD`. The APK workflow creates a private temporary keystore, verifies the signed APK, and deletes that keystore at the end. Release publication fails when signing secrets are absent or incomplete. Non-publishing builds without secrets upload a clearly labeled unsigned release artifact.
 
 ## Bundled `scrcpy-server` Integrity
 
