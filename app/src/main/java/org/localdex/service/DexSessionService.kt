@@ -12,23 +12,33 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
+import android.view.Surface
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.localdex.LocalDeXApp
 import org.localdex.R
 import org.localdex.core.adb.connection.AdbConnection
 import org.localdex.core.scrcpy.model.DisplayProfile
+import org.localdex.core.scrcpy.input.InputEngine
 import org.localdex.core.scrcpy.server.ScrcpyServerManager
 import org.localdex.core.scrcpy.server.ScrcpySessionInfo
-import org.localdex.ui.MainActivity
+import org.localdex.core.scrcpy.server.ScrcpyStreamSession
 import org.localdex.ui.viewer.DexViewerActivity
 
 sealed class SessionState {
@@ -48,7 +58,7 @@ class DexSessionService : Service() {
     }
 
     private val binder = LocalBinder()
-    private val scope = CoroutineScope(Dispatchers.IO + Job())
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -56,6 +66,20 @@ class DexSessionService : Service() {
     private var adbConnection: AdbConnection? = null
     private var serverManager: ScrcpyServerManager? = null
     private var sessionInfoJob: Job? = null
+    private var startupJob: Job? = null
+    private var streamSession: ScrcpyStreamSession? = null
+
+    fun attachViewer(surface: Surface): InputEngine? {
+        if (_sessionState.value !is SessionState.Running) return null
+        return streamSession?.let { streams ->
+            streams.attachSurface(surface)
+            streams.inputEngine
+        }
+    }
+
+    fun detachViewer(surface: Surface) {
+        streamSession?.detachSurface(surface)
+    }
 
     companion object {
         private const val TAG = "DexSessionService"
@@ -110,69 +134,112 @@ class DexSessionService : Service() {
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID_SESSION, buildSessionNotification(null), foregroundTypes)
 
-        scope.launch {
+        val profile = activeProfile
+        startupJob = scope.launch {
+            var pendingConnection: AdbConnection? = null
+            var pendingManager: ScrcpyServerManager? = null
+            var pendingStreams: ScrcpyStreamSession? = null
+            var handedOff = false
             try {
-                if (connectPort <= 0) {
-                    failAndStop("Invalid connect port ($connectPort)")
-                    return@launch
-                }
+                require(connectPort > 0) { "Invalid connect port ($connectPort)" }
 
-                val conn = AdbConnection(this@DexSessionService, port = connectPort, useTls = true)
-                if (!conn.connect()) {
-                    failAndStop("Failed to connect to loopback ADB")
-                    return@launch
+                val conn = withContext(Dispatchers.IO) {
+                    AdbConnection(this@DexSessionService, port = connectPort, useTls = true)
                 }
+                pendingConnection = conn
                 adbConnection = conn
+                check(withContext(Dispatchers.IO) { conn.connect() }) { "Failed to connect to loopback ADB" }
 
                 val sm = ScrcpyServerManager(this@DexSessionService, conn)
+                pendingManager = sm
                 serverManager = sm
-
-                if (!sm.ensureServerDeployed()) {
-                    failAndStop("Failed to deploy scrcpy-server binary")
-                    return@launch
+                check(withContext(Dispatchers.IO) { sm.ensureServerDeployed() }) {
+                    "Failed to deploy scrcpy-server binary"
                 }
+                val info = withContext(Dispatchers.IO) { sm.startServer(profile) }
 
-                val info = sm.startServer(activeProfile)
-                _sessionState.value = SessionState.Running(info)
-
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-                nm.notify(NOTIFICATION_ID_SESSION, buildSessionNotification(info))
-
-                sessionInfoJob?.cancel()
+                val streams = ScrcpyStreamSession(profile, info.localPort) { message ->
+                    scope.launch {
+                        if (serverManager === sm) failAndStop(message)
+                    }
+                }
+                pendingStreams = streams
+                streamSession = streams
                 sessionInfoJob = scope.launch {
                     sm.sessionInfo.collect { updated ->
-                        if (updated != null && _sessionState.value is SessionState.Running) {
+                        if (serverManager !== sm) return@collect
+                        if (updated == null) {
+                            failAndStop("scrcpy-server stopped unexpectedly")
+                        } else if (_sessionState.value is SessionState.Running) {
                             _sessionState.value = SessionState.Running(updated)
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                             nm.notify(NOTIFICATION_ID_SESSION, buildSessionNotification(updated))
                         }
                     }
                 }
+                withContext(Dispatchers.IO) {
+                    withTimeout(15000) { streams.start() }
+                }
+                ensureActive()
+                val readyInfo = checkNotNull(sm.sessionInfo.value) { "scrcpy-server stopped during startup" }
+                _sessionState.value = SessionState.Running(readyInfo)
+                handedOff = true
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                nm.notify(NOTIFICATION_ID_SESSION, buildSessionNotification(readyInfo))
+            } catch (e: TimeoutCancellationException) {
+                failAndStop("Timed out starting the desktop streams")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error starting DeX session", e)
                 failAndStop(e.message ?: "Unknown error")
+            } finally {
+                if (!handedOff) {
+                    // Stop may race a resource allocation on IO. Close these
+                    // local references even if the service already cleared its fields.
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runCatching { pendingStreams?.close() }
+                        runCatching { pendingManager?.stopServer() }
+                        runCatching { pendingConnection?.close() }
+                    }
+                }
             }
         }
     }
 
     private fun failAndStop(message: String) {
+        startupJob?.cancel()
+        startupJob = null
+        releaseSessionResources()
         _sessionState.value = SessionState.Error(message)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     fun stopDexSession() {
-        sessionInfoJob?.cancel()
-        sessionInfoJob = null
-
-        serverManager?.stopServer()
-        serverManager = null
-
-        adbConnection?.close()
-        adbConnection = null
-
+        startupJob?.cancel()
+        startupJob = null
+        releaseSessionResources()
         _sessionState.value = SessionState.Idle
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun releaseSessionResources() {
+        sessionInfoJob?.cancel()
+        sessionInfoJob = null
+        val streams = streamSession
+        streamSession = null
+        val manager = serverManager
+        serverManager = null
+        val connection = adbConnection
+        adbConnection = null
+        if (streams == null && manager == null && connection == null) return
+        scope.launch(NonCancellable + Dispatchers.IO) {
+            runCatching { streams?.close() }
+            runCatching { manager?.stopServer() }
+            runCatching { connection?.close() }
+        }
     }
 
     private fun buildSessionNotification(info: ScrcpySessionInfo?): Notification {
@@ -261,9 +328,13 @@ class DexSessionService : Service() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
-        stopDexSession()
+        startupJob?.cancel()
+        startupJob = null
+        releaseSessionResources()
+        scope.cancel()
+        if (_sessionState.value !is SessionState.Error) _sessionState.value = SessionState.Idle
         wakeLock?.let { if (it.isHeld) it.release() }
         wifiLock?.let { if (it.isHeld) it.release() }
+        super.onDestroy()
     }
 }
