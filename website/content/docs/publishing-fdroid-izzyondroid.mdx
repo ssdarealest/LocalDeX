@@ -58,7 +58,7 @@ F-Droid and IzzyOnDroid track Git tags (`v1.0.0`, `v1.0.1`, etc.) matching `vers
 1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
 3. Update `metadata/org.localdex.yml` (`CurrentVersion`, `CurrentVersionCode`, and latest `Builds` entry).
-4. Commit with `.github/workflows/build-apk.yml`'s release trigger (`chore(release): release: vX.Y.Z`) or push an annotated tag (`git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`) and ensure `LocalDeX-vX.Y.Z-universal.apk` is attached to the GitHub Release.
+4. Push a release commit to `main` with the workflow's trigger in its message, for example `chore(build): release: vX.Y.Z`. With signing secrets configured, the workflow builds and verifies the signed APK, then creates the tagged GitHub Release and attaches `LocalDeX-vX.Y.Z-universal.apk`. Pushing a tag alone does not trigger the APK workflow. If you manage tags and releases manually, build from the exact tagged commit and attach the verified signed APK yourself.
 
 ---
 
@@ -81,7 +81,7 @@ F-Droid and IzzyOnDroid track Git tags (`v1.0.0`, `v1.0.1`, etc.) matching `vers
    - **Source Repository:** `https://github.com/ssdarealest/LocalDeX`
    - **Fastlane Metadata Path:** `fastlane/metadata/android`
    - **Release Tag / APK Asset:** Link to the tagged GitHub Release (`vX.Y.Z`) and note that `scrcpy-server` v3.1 (`app/src/main/assets/scrcpy-server`) matches upstream official release SHA-256 (`958f0944a62f23b1f33a16e9eb14844c1a04b882ca175a738c16d23cb22b86c0`).
-   - **Signing / Reproducible Build Notes:** State whether you intend to opt in to Reproducible Builds verification (`rbtlog`) with JDK 17 / Android SDK 36.
+   - **Signing / Reproducible Build Notes:** State whether you intend to opt in to Reproducible Builds verification (`rbtlog`) with JDK 17, Gradle wrapper 9.9.2, Android platform 37.2, and build tools 37.0.0.
 
 ---
 
