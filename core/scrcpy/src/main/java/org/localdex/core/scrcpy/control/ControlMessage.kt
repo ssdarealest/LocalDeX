@@ -15,11 +15,14 @@ sealed class ControlMessage {
         const val TYPE_INJECT_SCROLL_EVENT = 3
         const val TYPE_BACK_OR_SCREEN_ON = 4
         const val TYPE_EXPAND_NOTIFICATION_PANEL = 5
-        const val TYPE_COLLAPSE_PANELS = 6
-        const val TYPE_GET_CLIPBOARD = 7
-        const val TYPE_SET_CLIPBOARD = 8
-        const val TYPE_SET_SCREEN_POWER_MODE = 9
-        const val TYPE_ROTATE_DEVICE = 10
+        const val TYPE_EXPAND_SETTINGS_PANEL = 6
+        const val TYPE_COLLAPSE_PANELS = 7
+        const val TYPE_GET_CLIPBOARD = 8
+        const val TYPE_SET_CLIPBOARD = 9
+        const val TYPE_SET_SCREEN_POWER_MODE = 10
+        const val TYPE_ROTATE_DEVICE = 11
+        const val MAX_INJECT_TEXT_BYTES = 300
+        const val MAX_CLIPBOARD_TEXT_BYTES = (1 shl 18) - 14
 
         const val ACTION_DOWN = 0
         const val ACTION_UP = 1
@@ -56,11 +59,27 @@ sealed class ControlMessage {
     data class Text(val text: String) : ControlMessage() {
         override fun toByteArray(): ByteArray {
             val textBytes = text.toByteArray(StandardCharsets.UTF_8)
+            require(textBytes.size <= MAX_INJECT_TEXT_BYTES) { "Text packet exceeds scrcpy's UTF-8 limit" }
             val buffer = ByteBuffer.allocate(5 + textBytes.size)
             buffer.put(TYPE_INJECT_TEXT.toByte())
             buffer.putInt(textBytes.size)
             buffer.put(textBytes)
             return buffer.array()
+        }
+    }
+
+    /** Unicode paste fallback; sequence zero does not request a clipboard ACK. */
+    data class SetClipboard(val text: String, val paste: Boolean = true, val sequence: Long = 0L) : ControlMessage() {
+        override fun toByteArray(): ByteArray {
+            val bytes = text.toByteArray(StandardCharsets.UTF_8)
+            require(bytes.size <= MAX_CLIPBOARD_TEXT_BYTES) { "Clipboard packet exceeds scrcpy's UTF-8 limit" }
+            return ByteBuffer.allocate(14 + bytes.size)
+                .put(TYPE_SET_CLIPBOARD.toByte())
+                .putLong(sequence)
+                .put(if (paste) 1.toByte() else 0.toByte())
+                .putInt(bytes.size)
+                .put(bytes)
+                .array()
         }
     }
 
