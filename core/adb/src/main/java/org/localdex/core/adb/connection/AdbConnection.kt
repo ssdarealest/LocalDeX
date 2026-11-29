@@ -3,6 +3,7 @@ package org.localdex.core.adb.connection
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -13,6 +14,7 @@ import kotlinx.coroutines.withContext
 import org.localdex.core.adb.crypto.AdbCrypto
 import org.localdex.core.adb.protocol.AdbMessage
 import java.io.Closeable
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -44,6 +46,7 @@ class AdbConnection(
         private const val CONNECT_TIMEOUT_MS = 10000
     }
 
+    @Volatile
     private var socket: Socket? = null
     private var inputStream: InputStream? = null
     private var outputStream: OutputStream? = null
@@ -57,6 +60,10 @@ class AdbConnection(
     private var readerJob: Job? = null
     private var isConnected = false
 
+    @Volatile
+    internal var maximumPayload: Int = AdbMessage.MAX_PAYLOAD
+        private set
+
     /**
      * Connects and completes the ADB connection handshake.
      */
@@ -65,9 +72,29 @@ class AdbConnection(
             Log.i(TAG, "Connecting to ADB daemon at $host:$port (useTls: $useTls)...")
 
             val rawSocket = Socket()
+            socket = rawSocket
             rawSocket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+            rawSocket.soTimeout = CONNECT_TIMEOUT_MS
+            inputStream = rawSocket.getInputStream()
+            outputStream = rawSocket.getOutputStream()
+
+            // Wireless Debugging negotiates TLS inside the ADB protocol. The
+            // pairing port accepts immediate TLS, but the connection port does not.
+            sendMessage(
+                AdbMessage(
+                    command = AdbMessage.A_CNXN,
+                    arg0 = AdbMessage.ADB_VERSION,
+                    arg1 = AdbMessage.MAX_PAYLOAD,
+                    data = "host::LocalDeX\u0000".toByteArray(Charsets.UTF_8)
+                )
+            )
+            var response = AdbMessage.readFrom(inputStream!!)
 
             if (useTls) {
+                check(response.command == AdbMessage.A_STLS) {
+                    "Expected STLS from Wireless Debugging; refusing an unencrypted connection"
+                }
+                sendMessage(AdbMessage(AdbMessage.A_STLS, AdbMessage.TLS_VERSION, 0))
                 val keyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
                     load(null, null)
                     setKeyEntry("client", adbCrypto.privateKey, null, arrayOf(adbCrypto.certificate))
@@ -89,40 +116,33 @@ class AdbConnection(
                     port,
                     true
                 ) as SSLSocket
-                sslSocket.useClientMode = true
-                sslSocket.startHandshake()
                 socket = sslSocket
-            } else {
-                socket = rawSocket
+                sslSocket.useClientMode = true
+                sslSocket.enabledProtocols = arrayOf("TLSv1.3")
+                sslSocket.startHandshake()
+                inputStream = sslSocket.inputStream
+                outputStream = sslSocket.outputStream
+                response = AdbMessage.readFrom(inputStream!!)
             }
 
-            inputStream = socket!!.getInputStream()
-            outputStream = socket!!.getOutputStream()
-
-            // 1. Send initial CNXN packet
-            val banner = "host::LocalDeX\u0000".toByteArray(Charsets.UTF_8)
-            val cnxnMessage = AdbMessage(
-                command = AdbMessage.A_CNXN,
-                arg0 = AdbMessage.ADB_VERSION,
-                arg1 = AdbMessage.MAX_PAYLOAD,
-                data = banner
-            )
-            sendMessage(cnxnMessage)
-
-            // 2. Read handshake response
-            val response = AdbMessage.readFrom(inputStream!!)
             if (response.command == AdbMessage.A_AUTH) {
-                handleAuthChallenge(response)
+                response = handleAuthChallenge(response)
             } else if (response.command == AdbMessage.A_CNXN) {
                 Log.i(TAG, "Connected directly without challenge: ${String(response.data)}")
             } else {
                 throw IllegalStateException("Unexpected response to CNXN: ${response.command}")
             }
 
+            require(response.arg1 > 0) { "Invalid ADB maximum payload: ${response.arg1}" }
+            maximumPayload = minOf(response.arg1, AdbMessage.MAX_PAYLOAD)
+            socket!!.soTimeout = 0
             isConnected = true
             startReaderLoop()
             return@withContext true
 
+        } catch (e: CancellationException) {
+            close()
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to connect to ADB daemon", e)
             close()
@@ -130,7 +150,7 @@ class AdbConnection(
         }
     }
 
-    private suspend fun handleAuthChallenge(authMessage: AdbMessage) {
+    private suspend fun handleAuthChallenge(authMessage: AdbMessage): AdbMessage {
         if (authMessage.arg0 == AdbMessage.AUTH_TYPE_TOKEN) {
             Log.i(TAG, "Received AUTH token challenge; signing with local RSA key...")
             val signedToken = adbCrypto.signAdbToken(authMessage.data)
@@ -145,6 +165,7 @@ class AdbConnection(
             val reply = AdbMessage.readFrom(inputStream!!)
             if (reply.command == AdbMessage.A_CNXN) {
                 Log.i(TAG, "Auth successful via signature: ${String(reply.data)}")
+                return reply
             } else if (reply.command == AdbMessage.A_AUTH) {
                 // If signature failed, send public key
                 Log.i(TAG, "Signature not recognized; sending public key string...")
@@ -162,8 +183,10 @@ class AdbConnection(
                     throw IllegalStateException("Failed to authenticate with public key: cmd ${finalReply.command}")
                 }
                 Log.i(TAG, "Auth successful via public key")
+                return finalReply
             }
         }
+        throw IOException("Unexpected ADB authentication response")
     }
 
     private fun startReaderLoop() {
@@ -177,7 +200,7 @@ class AdbConnection(
                             val remoteId = message.arg0
                             val stream = activeStreams[localId]
                             if (stream != null) {
-                                stream.remoteId = remoteId
+                                stream.onReady(remoteId)
                                 streamOpenCompletions.remove(localId)?.complete(stream)
                             }
                         }
@@ -295,7 +318,8 @@ class AdbConnection(
 
     internal suspend fun sendMessage(message: AdbMessage) {
         writeMutex.withLock {
-            outputStream?.let { message.writeTo(it) }
+            val output = outputStream ?: throw IOException("ADB transport is closed")
+            message.writeTo(output)
         }
     }
 
@@ -303,6 +327,7 @@ class AdbConnection(
         val localId = stream.localId
         val remoteId = stream.remoteId
         activeStreams.remove(localId)
+        if (!isConnected) return
         scope.launch {
             try {
                 val closeMessage = AdbMessage(
