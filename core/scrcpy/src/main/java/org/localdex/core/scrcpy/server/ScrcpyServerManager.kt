@@ -83,6 +83,7 @@ class ScrcpyServerManager(
                     append("audio=false ")
                 }
                 append("control=true ")
+                append("clipboard_autosync=false ")
                 append("stay_awake=true ")
                 append("power_off_on_close=false ")
                 append("cleanup=true")
@@ -274,6 +275,8 @@ class ScrcpyServerManager(
         } catch (_: CancellationException) {
         } catch (e: Exception) {
             Log.w(TAG, "Server stream ended: ${e.message}")
+        } finally {
+            if (serverStream === stream) _sessionInfo.value = null
         }
     }
 
