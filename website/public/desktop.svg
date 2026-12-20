@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440">
+  <defs>
+    <linearGradient id="sky" x2=".85" y2="1">
+      <stop stop-color="#101772"/>
+      <stop offset=".45" stop-color="#2842cf"/>
+      <stop offset=".8" stop-color="#00b8ff"/>
+      <stop offset="1" stop-color="#d4faff"/>
+    </linearGradient>
+    <linearGradient id="crest" x1=".1" y1="1" x2=".58" y2="0">
+      <stop stop-color="#0925d3"/>
+      <stop offset=".43" stop-color="#008cff"/>
+      <stop offset=".6" stop-color="#8cfaff"/>
+      <stop offset=".69" stop-color="#5799ff"/>
+      <stop offset=".87" stop-color="#3034f8"/>
+      <stop offset="1" stop-color="#141384"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1=".2" x2="1" y2=".5">
+      <stop stop-color="#1022a8"/>
+      <stop offset=".39" stop-color="#613dff"/>
+      <stop offset=".69" stop-color="#b492ff"/>
+      <stop offset="1" stop-color="#74d8ff"/>
+    </linearGradient>
+    <linearGradient id="wave" x1=".2" y1=".8" x2=".92" y2=".17">
+      <stop stop-color="#020a41"/>
+      <stop offset=".47" stop-color="#2322bf"/>
+      <stop offset=".76" stop-color="#008dff"/>
+      <stop offset=".95" stop-color="#7fffff"/>
+      <stop offset="1" stop-color="#c3ffff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h960v440H0z"/>
+  <path fill="url(#fold)" d="M0 350Q315 345 468 94T960 0V440H0Z"/>
+  <path fill="url(#crest)" d="M0 325C430 424 432 -110 805 -55L960 3V440H0Z"/>
+  <path fill="url(#wave)" d="M0 353C352 408 566 268 719 63Q850 -101 1010 0V440H0Z"/>
+  <path fill="url(#sky)" d="M164 440C547 410 647 373 960 23V440Z"/>
+  <path fill="url(#crest)" d="M475 440C680 390 910 275 960 88V440Z"/>
+</svg>
