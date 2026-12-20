@@ -1,3 +1,6 @@
+import { Breadcrumb } from '@/layouts/docs/page/slots/breadcrumb';
+import { QuickStart } from '../quick-start';
+import styles from '../docs.module.css';
 import { source } from '@/lib/source';
 import {
   DocsBody,
@@ -21,17 +24,23 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const markdownUrl = `${page.url}.md`;
 
   return (
-    <DocsPage toc={page.data.toc} full={page.data.full}>
-      <DocsTitle className="tracking-[-0.035em]">{page.data.title}</DocsTitle>
-      <DocsDescription className="mb-0">{page.data.description}</DocsDescription>
-      <div className="flex flex-row gap-2 items-center border-b pb-6">
-        <MarkdownCopyButton markdownUrl={markdownUrl} />
-        <ViewOptionsPopover
-          markdownUrl={markdownUrl}
-          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/website/content/docs/${encodeURI(page.path)}`}
-        />
-      </div>
-      <DocsBody>
+    <DocsPage toc={page.data.toc} full={page.data.full} breadcrumb={{ enabled: false }}>
+      <header className={styles.title}>
+        <div className={styles.toolbar}>
+          <Breadcrumb includeSeparator />
+          <div className={styles.actions}>
+            <MarkdownCopyButton markdownUrl={markdownUrl} />
+            <ViewOptionsPopover
+              markdownUrl={markdownUrl}
+              githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/website/content/docs/${encodeURI(page.path)}`}
+            />
+          </div>
+        </div>
+        <DocsTitle>{page.data.title}</DocsTitle>
+        <DocsDescription>{page.data.description}</DocsDescription>
+      </header>
+      {page.slugs.length === 0 && <QuickStart />}
+      <DocsBody className={styles.body}>
         <MDX
           components={getMDXComponents({
             a: createRelativeLink(source, page),
