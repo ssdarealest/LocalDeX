@@ -63,7 +63,7 @@ function FooterItem({ item, index }: { item: Item; index: 0 | 1 }) {
     <Link
       href={item.url}
       className={cn(
-        'flex flex-col gap-2 rounded-[2px] border p-4 text-sm transition-colors hover:bg-fd-accent/80 hover:text-fd-accent-foreground @max-lg:col-span-full',
+        'flex flex-col-reverse gap-1.5 rounded-[3px] border p-4 text-sm transition-colors hover:bg-fd-accent/80 hover:text-fd-accent-foreground @max-lg:col-span-full',
         index === 1 && 'text-end',
       )}
     >
@@ -76,8 +76,8 @@ function FooterItem({ item, index }: { item: Item; index: 0 | 1 }) {
         <Icon className="-mx-1 size-4 shrink-0 rtl:rotate-180" />
         <p>{item.name}</p>
       </div>
-      <p className="text-fd-muted-foreground">
-        {item.description ?? (index === 0 ? t('Previous Page') : t('Next Page'))}
+      <p className="text-xs text-fd-muted-foreground">
+        {index === 0 ? t('Previous Page') : t('Next Page')}
       </p>
     </Link>
   );

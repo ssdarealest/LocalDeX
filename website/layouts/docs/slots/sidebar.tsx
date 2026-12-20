@@ -9,12 +9,24 @@ import {
 } from '../../../components/docs-sidebar/page-tree';
 import { createLinkItemRenderer } from '../../../components/docs-sidebar/link-item';
 import { buttonVariants } from '../../../components/ui/button';
-import { SearchTrigger } from '../../shared/slots/search-trigger';
 import { ChevronDown, Languages, SidebarIcon } from 'lucide-react';
 import { mergeRefs } from '../../../lib/merge-refs';
 import { useDocsLayout } from '../client';
 import { LinkItem } from 'fumadocs-ui/layouts/shared';
 import { SidebarTabsDropdown } from '../../../components/docs-sidebar/tabs/dropdown';
+
+const labels: Record<string, string> = {
+  '/docs/installation': 'Installation',
+  '/docs/setup-pairing': 'Setup & pairing',
+  '/docs/display-profiles': 'Display profiles',
+  '/docs/viewer-and-controls': 'Viewer & controls',
+  '/docs/foldables-and-quick-settings': 'Foldables & shortcuts',
+  '/docs/troubleshooting': 'Troubleshooting',
+  '/docs/technical': 'Architecture',
+  '/docs/building-from-source': 'Build from source',
+  '/docs/deploy-website-cloudflare': 'Deploy the website',
+  '/docs/publishing-fdroid-izzyondroid': 'Publish the app',
+};
 
 const itemVariants = cva(
   'relative flex flex-row items-center gap-2 rounded-[2px] p-2 text-start text-fd-muted-foreground wrap-anywhere [&_svg]:size-4 [&_svg]:shrink-0',
@@ -53,20 +65,15 @@ export function SidebarProvider(props: SidebarProviderProps) {
   return <Base.SidebarProvider {...props} />;
 }
 
-export function Sidebar({ footer, banner, collapsible = true, components, ...rest }: SidebarProps) {
+export function Sidebar({ footer, banner, collapsible: _collapsible, components, ...rest }: SidebarProps) {
   const {
     menuItems,
     slots,
-    props: { tabs, nav, tabMode },
+    props: { tabs, tabMode },
   } = useDocsLayout();
   const iconLinks = menuItems.filter((item) => item.type === 'icon');
   const viewport = (
     <Base.SidebarViewport>
-      {menuItems
-        .filter((v) => v.type !== 'icon')
-        .map((item, i, list) => (
-          <SidebarLinkItem key={i} item={item} className={cn(i === list.length - 1 && 'mb-4')} />
-        ))}
       <SidebarPageTree {...components} />
     </Base.SidebarViewport>
   );
@@ -74,69 +81,10 @@ export function Sidebar({ footer, banner, collapsible = true, components, ...res
   return (
     <>
       <SidebarContent {...rest}>
-        <div className="flex flex-col gap-3 p-4 pb-2">
-          <div className="flex">
-            {slots.navTitle && (
-              <slots.navTitle className="inline-flex text-[0.9375rem] items-center gap-2.5 font-medium me-auto" />
-            )}
-            {nav?.children}
-            {collapsible && (
-              <SidebarCollapseTrigger
-                className={cn(
-                  buttonVariants({
-                    variant: 'ghost',
-                    size: 'icon-sm',
-                    className: 'mb-auto text-fd-muted-foreground',
-                  }),
-                )}
-              >
-                <SidebarIcon />
-              </SidebarCollapseTrigger>
-            )}
-          </div>
-          {slots.searchTrigger && <slots.searchTrigger.full hideIfDisabled />}
-          {tabs.length > 0 && (
-            <SidebarTabsDropdown
-              options={
-                tabMode === 'auto'
-                  ? tabs
-                  : tabs.filter((tab) => typeof tab.$folder?.root === 'string')
-              }
-            />
-          )}
-          {banner}
-        </div>
+        {tabs.length > 0 && tabMode === 'auto' && <SidebarTabsDropdown options={tabs} />}
+        {banner}
         {viewport}
-        {(slots.languageSelect || iconLinks.length > 0 || slots.themeSwitch || footer) && (
-          <div className="flex flex-col p-4 pt-2">
-            {slots.languageSelect && (
-              <slots.languageSelect.root
-                variant="secondary"
-                className="text-fd-muted-foreground text-start justify-start bg-fd-secondary/50 mb-2"
-              >
-                <Languages className="size-4.5" />
-                <slots.languageSelect.text />
-                <ChevronDown className="ms-auto size-3.5" />
-              </slots.languageSelect.root>
-            )}
-            <div className="flex text-fd-muted-foreground items-center border bg-fd-secondary/50 p-0.5 pe-0 rounded-[2px] empty:hidden">
-              {iconLinks.map((item, i) => (
-                <LinkItem
-                  key={i}
-                  item={item}
-                  className={cn(buttonVariants({ size: 'icon-sm', variant: 'ghost' }))}
-                  aria-label={item.label}
-                >
-                  {item.icon}
-                </LinkItem>
-              ))}
-              {slots.themeSwitch && (
-                <slots.themeSwitch className="px-1 py-0 border-y-0 border-e-0 rounded-none ms-auto *:rounded-md" />
-              )}
-            </div>
-            {footer}
-          </div>
-        )}
+        {footer && <div className="border-t px-6 py-4">{footer}</div>}
       </SidebarContent>
       <SidebarDrawer>
         <div className="flex flex-col gap-3 p-4 pb-2">
@@ -180,6 +128,9 @@ export function Sidebar({ footer, banner, collapsible = true, components, ...res
           </div>
           {tabs.length > 0 && <SidebarTabsDropdown options={tabs} />}
           {banner}
+          {menuItems.map((item, i) => item.type !== 'icon' && 'external' in item && item.external && (
+            <SidebarLinkItem key={i} item={item} />
+          ))}
         </div>
         {viewport}
         <div className="flex flex-col border-t p-4 pt-2 empty:hidden">{footer}</div>
@@ -190,10 +141,6 @@ export function Sidebar({ footer, banner, collapsible = true, components, ...res
 
 function SidebarFolder(props: ComponentProps<typeof Base.SidebarFolder>) {
   return <Base.SidebarFolder {...props} />;
-}
-
-function SidebarCollapseTrigger(props: ComponentProps<typeof Base.SidebarCollapseTrigger>) {
-  return <Base.SidebarCollapseTrigger {...props} />;
 }
 
 export function SidebarTrigger(props: ComponentProps<'button'>) {
@@ -209,7 +156,7 @@ function SidebarContent({ ref: refProp, className, children, ...props }: Compone
         <>
           <div
             data-sidebar-placeholder=""
-            className="sticky top-(--fd-docs-row-1) z-20 [grid-area:sidebar] pointer-events-none *:pointer-events-auto h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1))] md:layout:[--fd-sidebar-width:268px] max-md:hidden"
+            className="sticky top-(--fd-docs-row-2) z-20 [grid-area:sidebar] pointer-events-none *:pointer-events-auto h-[calc(var(--fd-docs-height)-var(--fd-docs-row-2))] md:layout:[--fd-sidebar-width:248px] max-md:hidden"
           >
             {collapsed && <div className="absolute inset-s-0 inset-y-0 w-4" {...rest} />}
             <aside
@@ -219,9 +166,9 @@ function SidebarContent({ ref: refProp, className, children, ...props }: Compone
               data-hovered={collapsed && hovered}
               inert={collapsed && !hovered}
               className={cn(
-                'absolute flex flex-col w-full inset-s-0 inset-y-0 items-end bg-fd-card text-sm border-e duration-250 *:w-(--fd-sidebar-width)',
+                'absolute flex flex-col w-full inset-s-0 inset-y-0 items-end bg-fd-background text-sm border-e duration-250 *:w-(--fd-sidebar-width)',
                 collapsed && [
-                  'inset-y-2 rounded-xl transition-transform border w-(--fd-sidebar-width)',
+                  'inset-y-2 rounded-sm transition-transform border w-(--fd-sidebar-width)',
                   hovered
                     ? 'shadow-lg translate-x-2 rtl:-translate-x-2'
                     : '-translate-x-(--fd-sidebar-width) rtl:translate-x-full',
@@ -236,27 +183,6 @@ function SidebarContent({ ref: refProp, className, children, ...props }: Compone
             >
               {children}
             </aside>
-          </div>
-          <div
-            data-sidebar-panel=""
-            className={cn(
-              'fixed flex top-[calc(--spacing(4)+var(--fd-docs-row-3))] inset-s-4 shadow-lg transition-opacity rounded-xl p-0.5 border bg-fd-muted text-fd-muted-foreground z-10',
-              (!collapsed || hovered) && 'pointer-events-none opacity-0',
-            )}
-            inert={!collapsed || hovered}
-          >
-            <Base.SidebarCollapseTrigger
-              className={cn(
-                buttonVariants({
-                  variant: 'ghost',
-                  size: 'icon-sm',
-                  className: 'rounded-lg',
-                }),
-              )}
-            >
-              <SidebarIcon />
-            </Base.SidebarCollapseTrigger>
-            <SearchTrigger className="rounded-lg" hideIfDisabled />
           </div>
         </>
       )}
@@ -291,7 +217,7 @@ function SidebarSeparator({ className, style, children, ...props }: ComponentPro
   return (
     <Base.SidebarSeparator
       className={cn(
-        'inline-flex items-center gap-2 mb-1 px-2 mt-6 empty:mb-0 [&_svg]:size-4 [&_svg]:shrink-0',
+        'inline-flex items-center gap-2 mb-1 px-2 mt-6 text-xs font-medium text-fd-foreground empty:mb-0 [&_svg]:size-4 [&_svg]:shrink-0',
         depth === 0 && 'first:mt-0',
         className,
       )}
@@ -323,7 +249,7 @@ function SidebarItem({
       }}
       {...props}
     >
-      {children}
+      {typeof props.href === 'string' ? labels[props.href] ?? children : children}
     </Base.SidebarItem>
   );
 }

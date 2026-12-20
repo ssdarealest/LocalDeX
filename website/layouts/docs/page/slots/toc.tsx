@@ -64,7 +64,7 @@ export function TOC({ container, header, footer, style = 'normal', list }: TOCPr
   } = useDocsLayout();
 
   if (items.length === 0 && !header && !footer) {
-    return <div id="nd-toc-placeholder" className="hidden xl:layout:[--fd-toc-width:268px]" />;
+    return <div id="nd-toc-placeholder" className="hidden xl:layout:[--fd-toc-width:244px]" />;
   }
 
   return (
@@ -72,7 +72,7 @@ export function TOC({ container, header, footer, style = 'normal', list }: TOCPr
       id="nd-toc"
       {...container}
       className={cn(
-        'sticky top-(--fd-docs-row-1) h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1))] flex flex-col [grid-area:toc] w-(--fd-toc-width) pt-12 pe-4 pb-2 xl:layout:[--fd-toc-width:268px] max-xl:hidden',
+        'sticky top-(--fd-docs-row-2) h-[calc(var(--fd-docs-height)-var(--fd-docs-row-2))] flex flex-col [grid-area:toc] w-(--fd-toc-width) pt-8 px-5 pb-2 border-s xl:layout:[--fd-toc-width:244px] max-xl:hidden',
         // AI chat takes its place
         'transition-[opacity,visibility] duration-300',
         aiChat?.open && aiChat.panel && 'invisible opacity-0',
@@ -238,7 +238,7 @@ function PageTOCPopoverTrigger({ className, ...props }: ComponentProps<'button'>
         max={1}
         className={cn('shrink-0', open && 'text-fd-primary')}
       />
-      <span className="grid flex-1 *:my-auto *:row-start-1 *:col-start-1">
+      <span className="grid min-w-0 flex-1 *:my-auto *:row-start-1 *:col-start-1">
         <span
           className={cn(
             'truncate transition-[opacity,translate,color]',

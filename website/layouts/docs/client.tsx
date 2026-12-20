@@ -54,6 +54,8 @@ interface SlotsProps extends BaseSlotsProps<DocsLayoutProps> {
 const LayoutContext = createContext<{
   props: SlotsProps;
   isNavTransparent: boolean;
+  sidebarEnabled: boolean;
+  sidebarCollapsible: boolean;
   navItems: LinkItemType[];
   menuItems: LinkItemType[];
   slots: DocsSlots;
@@ -115,6 +117,8 @@ export function LayoutBody(
             ...baseProps,
           },
           isNavTransparent,
+          sidebarEnabled,
+          sidebarCollapsible: sidebarProps.collapsible ?? true,
           slots,
           ...linkItems,
         }}
