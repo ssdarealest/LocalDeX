@@ -1,37 +1,32 @@
 ---
 title: Introduction
-description: Run Samsung DeX natively on your Galaxy device's own screen with no external monitor, dock, USB cable, PC, or root access.
+description: Run Samsung DeX on your Galaxy’s own screen without a monitor, dock, computer or root access.
 ---
 
-**LocalDeX** is a Free and Open Source Software (FOSS) Android application written in **100% Kotlin** and licensed under **GPL-3.0**. It launches Samsung's native DeX desktop environment onto an on-device virtual display and renders it fullscreen directly on your phone or tablet.
+You’ll need a [DeX-capable Galaxy](./installation.md) running Android 11 or later and a Wi-Fi connection. Allow notifications so you can enter the pairing code while Android Settings stays open.
 
 ## Why LocalDeX?
 
-Normally, Samsung DeX on Galaxy smartphones requires plugging into an external HDMI monitor, USB-C hub, or wireless Miracast receiver. LocalDeX removes that hardware requirement by running the entire virtual display and video/input loop locally on `127.0.0.1`.
+Keep your notes open next to a file manager, scroll with two fingers or switch to direct touch. You can also use an S Pen, mouse, keyboard or gamepad. On a [Galaxy Z Fold](./foldables-and-quick-settings.md), the top half can show your work while the bottom half acts as a trackpad.
 
-- **100% On-Device:** Connects directly to Android's own `adbd` daemon over loopback (`127.0.0.1`). Zero data leaves your device.
-- **No Root Required:** Uses standard Android 11+ Wireless Debugging pairing and ADB shell permissions (`WRITE_SECURE_SETTINGS`).
-- **Low-Latency Hardware Video:** Decodes H.264 or H.265 video from bundled `scrcpy-server` v3.1 using `MediaCodec` (`KEY_LOW_LATENCY = 1`) straight to a `SurfaceView`.
-- **Desktop-Class Input:** Supports Virtual Trackpad gestures, Direct Touch, S-Pen / Stylus with air hover and pressure sensitivity, physical keyboards and mice (with Pointer Capture lock), and gamepads.
-- **Galaxy Z Fold Ready:** Uses Jetpack WindowManager to detect hinge posture, suggest Cover vs. Inner screen profiles, and adapt the viewer layout for Tabletop Flex Mode.
-- **Strictly FOSS:** Zero Google Play Services (GMS), Firebase, ads, telemetry, or analytics.
+The desktop video and controls stay on your device. LocalDeX is written in Kotlin and released under GPL-3.0, with no ads, analytics or Google Play Services dependency.
 
 ## How a Session Works
 
-1. **Loopback Pairing (One-Time):** LocalDeX discovers your device's Wireless Debugging mDNS service (`_adb-tls-pairing._tcp.`), pairs over TLS 1.3 using the 6-digit pairing code, and grants itself `WRITE_SECURE_SETTINGS`.
-2. **Self-Healing Reconnect:** Whenever LocalDeX resumes (`MainActivity.onResume`), it automatically re-enables Wireless Debugging (`adb_wifi_enabled = 1`) if Android turned it off after a reboot or Wi-Fi network change.
-3. **Virtual Display Launch:** LocalDeX verifies and pushes `scrcpy-server` v3.1 to `/data/local/tmp/scrcpy-server.jar`, launches it via `app_process` with `new_display=<width>x<height>/<dpi>` (`tunnel_forward=true`), and bridges `localabstract:scrcpy` through an ephemeral loopback relay (`ScrcpyLoopbackBridge`).
-4. **Fullscreen DeX Viewer:** Samsung One UI detects the trusted virtual display and starts Samsung DeX on that Display ID while `DexViewerActivity` streams the desktop video and forwards your inputs.
+1. **Loopback Pairing (One-Time):** In [Wireless debugging](./setup-pairing.md), request a pairing code. Enter the six digits in the LocalDeX notification to pair the app with Android on the same device.
+2. **Self-Healing Reconnect:** Once granted, `WRITE_SECURE_SETTINGS` lets LocalDeX turn Wireless debugging back on when you reopen the app after a restart or Wi-Fi change.
+3. **Virtual Display Launch:** Choose a [display profile](./display-profiles.md) and tap **Start DeX**. LocalDeX uses the bundled scrcpy server to create a virtual display that One UI can use for DeX.
+4. **Fullscreen DeX Viewer:** LocalDeX decodes the desktop video on your Galaxy and sends your gestures back to the virtual display. Open the [floating toolbar](./viewer-and-controls.md) to switch between trackpad and touch.
 
 ## Documentation Map
 
-- **[Requirements & Installation](./installation.md):** Check Android/One UI compatibility, device support, and APK installation steps.
-- **[Setup & Wireless Pairing](./setup-pairing.md):** Walk through the 4-step Guided Setup Wizard and inline notification pairing.
-- **[Display Profiles & Video/Audio](./display-profiles.md):** Choose built-in presets or tune custom resolution, DPI, FPS, bitrate, codec, and audio forwarding.
-- **[Viewer, Pill Toolbar & Controls](./viewer-and-controls.md):** Master the Floating Session Pill, Virtual Trackpad, Direct Touch, S-Pen, mouse Pointer Capture, and gamepad controls.
-- **[Foldables & Quick Settings](./foldables-and-quick-settings.md):** Use Galaxy Z Fold posture detection, Tabletop Flex Mode, persistent notifications, and the Quick Settings tile.
-- **[Troubleshooting](./troubleshooting.md):** Fix Wi-Fi/mDNS discovery, pairing code invalidation, window resizing, and video/audio quirks.
-- **[Technical Breakdown](../TECHNICAL.md):** Inspect the underlying ADB wire protocol, TLS/crypto implementation, and scrcpy integration.
-- **[Building from Source](./building-from-source.md):** Compile, test, and verify reproducible builds locally.
-- **[Deploy Website on Cloudflare Workers](./deploy-website-cloudflare.md):** Bundle and deploy the `website/` Next.js 16 + Fumadocs site to Cloudflare Workers via OpenNext.
-- **[Publishing to IzzyOnDroid & F-Droid](./publishing-fdroid-izzyondroid.md):** Configure release signing, Fastlane assets, binary source compliance, and submit to IzzyOnDroid and F-Droid.
+- **[Requirements & Installation](./installation.md):** Check your device and install the APK.
+- **[Setup & Wireless Pairing](./setup-pairing.md):** Pair your Galaxy and enable automatic reconnection.
+- **[Display Profiles](./display-profiles.md):** Adjust resolution, text size, video and audio.
+- **[Viewer & Controls](./viewer-and-controls.md):** Learn gestures, connect peripherals and resume a session.
+- **[Foldables & Quick Settings](./foldables-and-quick-settings.md):** Use tabletop mode and the Quick Settings tile.
+- **[Troubleshooting](./troubleshooting.md):** Recover from failed pairing, missing windows or audio issues.
+- **[Technical Breakdown](../TECHNICAL.md):** Follow the local connection from Android to the viewer.
+- **[Building from Source](./building-from-source.md):** Compile, test and sign a local build.
+- **[Website Deployment](./deploy-website-cloudflare.md):** Deploy the Next.js and Fumadocs site to Cloudflare.
+- **[Publishing the App](./publishing-fdroid-izzyondroid.md):** Prepare releases for IzzyOnDroid and F-Droid.

@@ -1,9 +1,9 @@
 ---
 title: DeX Viewer, Floating Pill & Input Controls
-description: Managing active sessions, using the draggable Session Pill Toolbar, and navigating with Virtual Trackpad, Direct Touch, S-Pen, mouse, keyboard, and gamepad.
+description: Move windows, type and switch between trackpad, direct touch and external controls.
 ---
 
-When you tap **Start DeX**, `DexSessionService` connects to loopback ADB, verifies and deploys `scrcpy-server` v3.1, launches the virtual display via `ScrcpyLoopbackBridge` (`localabstract:scrcpy`), forces `WINDOWING_MODE_FREEFORM` on the detected Display ID, and opens **DexViewerActivity** in immersive landscape fullscreen.
+After [pairing](./setup-pairing.md), select a [display profile](./display-profiles.md) and tap **Start DeX**. The viewer opens in landscape. Glide one finger to move the pointer, tap to click or use two fingers to scroll.
 
 ## Session Lifecycle
 

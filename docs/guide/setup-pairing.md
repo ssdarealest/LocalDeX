@@ -1,22 +1,9 @@
 ---
 title: Setup & Wireless Pairing
-description: Complete the 4-step Guided Setup Wizard, pair with Android Wireless Debugging inline, and enable One UI desktop enhancements.
+description: Pair your Galaxy once using Android’s Wireless debugging and a six-digit code.
 ---
 
-Pairing LocalDeX is a **one-time process**. Once paired, LocalDeX holds `WRITE_SECURE_SETTINGS` and automatically keeps Wireless Debugging ready whenever you open the app.
-
-## Home Screen Readiness Statuses
-
-At the top of the home screen, the **Hero Status Card** displays your current readiness state:
-
-| Status | Meaning |
-| :--- | :--- |
-| **Pairing Required** | Neither `WRITE_SECURE_SETTINGS` nor an active Wireless Debugging connect endpoint is detected. Open the Setup Wizard to pair. |
-| **Ready to Connect** | A Wireless Debugging connect endpoint was discovered via mDNS, but `WRITE_SECURE_SETTINGS` has not yet been granted for auto-reconnect. |
-| **Ready to Launch** | Pairing and `WRITE_SECURE_SETTINGS` are verified. Tap **Start DeX** to launch your session. |
-| **Launching Virtual Display...** | `DexSessionService` is connecting over loopback ADB and starting `scrcpy-server`. |
-| **Session Active (Display `#N`)** | Samsung DeX is actively running on virtual display `#N`. |
-| **Session Error** | Displays connection, SHA-256 verification, or server launch error details with a quick Setup & Retry link. |
+Connect to Wi-Fi and open LocalDeX. Keep the pairing dialog open while entering the code in the notification. Leaving Settings can invalidate the code.
 
 To open the **Guided Setup Wizard** at any time, tap the **Settings (gear)** icon in the top app bar or tap **Tap to complete Setup Wizard** on the status card.
 
@@ -65,6 +52,19 @@ Settings.Global.putInt(context.contentResolver, "adb_wifi_enabled", 1)
 ```
 
 This silently restores Wireless Debugging if Android turns it off after a reboot or Wi-Fi network switch.
+
+## Home Screen Readiness Statuses
+
+At the top of the home screen, the **Hero Status Card** displays your current readiness state:
+
+| Status | Meaning |
+| :--- | :--- |
+| **Pairing Required** | Neither `WRITE_SECURE_SETTINGS` nor an active Wireless Debugging connect endpoint is detected. Open the Setup Wizard to pair. |
+| **Ready to Connect** | A Wireless Debugging connect endpoint was discovered via mDNS, but `WRITE_SECURE_SETTINGS` has not yet been granted for auto-reconnect. |
+| **Ready to Launch** | Pairing and `WRITE_SECURE_SETTINGS` are verified. Tap **Start DeX** to launch your session. |
+| **Launching Virtual Display...** | `DexSessionService` is connecting over loopback ADB and starting `scrcpy-server`. |
+| **Session Active (Display `#N`)** | Samsung DeX is actively running on virtual display `#N`. |
+| **Session Error** | Displays connection, SHA-256 verification, or server launch error details with a quick Setup & Retry link. |
 
 ## One UI Desktop Enhancements
 
