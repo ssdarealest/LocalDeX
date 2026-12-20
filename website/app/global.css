@@ -49,18 +49,10 @@
 
 :root {
   --ld-accent: #1766c0;
-  --ld-plate: #fafafa;
-  --ld-border-strong: #d4d4d8;
-  --ld-tick: rgba(9, 9, 11, 0.34);
-  --ld-live: #16a34a;
 }
 
 .dark {
   --ld-accent: #5aa9ff;
-  --ld-plate: #050505;
-  --ld-border-strong: rgba(255, 255, 255, 0.2);
-  --ld-tick: rgba(255, 255, 255, 0.36);
-  --ld-live: #34d399;
 }
 
 html {
@@ -71,93 +63,4 @@ html {
 html > body[data-scroll-locked] {
   margin-right: 0px !important;
   --removed-body-scroll-bar-size: 0px !important;
-}
-
-/* thought.engineering-inspired precision surface & reticle ticks */
-.ld-home-backdrop {
-  background:
-    radial-gradient(
-      1200px 600px at 28% 0%,
-      color-mix(in srgb, var(--ld-accent) 7%, transparent),
-      transparent 70%
-    ),
-    var(--color-fd-background);
-}
-
-.ld-plate {
-  background-color: var(--ld-plate);
-  border: 1px solid var(--ld-border-strong);
-  position: relative;
-}
-
-.ld-ticks {
-  pointer-events: none;
-  position: absolute;
-  inset: 9px;
-}
-
-.ld-ticks > i {
-  position: absolute;
-  width: 7px;
-  height: 7px;
-  border: 0 solid var(--ld-tick);
-  transition: border-color 0.2s ease;
-}
-
-.ld-ticks > i:nth-child(1) {
-  top: 0;
-  left: 0;
-  border-top-width: 1px;
-  border-left-width: 1px;
-}
-
-.ld-ticks > i:nth-child(2) {
-  top: 0;
-  right: 0;
-  border-top-width: 1px;
-  border-right-width: 1px;
-}
-
-.ld-ticks > i:nth-child(3) {
-  bottom: 0;
-  left: 0;
-  border-bottom-width: 1px;
-  border-left-width: 1px;
-}
-
-.ld-ticks > i:nth-child(4) {
-  bottom: 0;
-  right: 0;
-  border-bottom-width: 1px;
-  border-right-width: 1px;
-}
-
-.group:hover .ld-ticks > i,
-.ld-plate:hover .ld-ticks > i {
-  border-color: var(--ld-accent);
-}
-
-.ld-eyebrow {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-}
-
-@keyframes ld-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
-.ld-live-dot {
-  width: 6px;
-  height: 6px;
-  background-color: var(--ld-live);
-  animation: ld-pulse 2.4s ease-in-out infinite;
 }
