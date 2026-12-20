@@ -94,11 +94,10 @@ The following sections record completed protocol fixes. Physical-device validati
   - [x] Added `.github/workflows/ci.yml` running `./gradlew test --stacktrace` + `./gradlew lintDebug --stacktrace` and `website/` `pnpm install --frozen-lockfile && pnpm sync:docs:check && pnpm types:check && pnpm build` on every `push` to `main` and `pull_request`.
   - [x] Added release signing setup tests to Android CI and the APK build workflow.
 
-### 3.3 Website Assets & Docs Synchronization (`website/`, `docs/`) — 🚧 Partially Completed
+### 3.3 Website Assets & Docs Synchronization (`website/`, `docs/`) — ✅ Implemented
 - **Completed:**
   - [x] Added `website/scripts/sync-docs.mjs` (`sync:docs`, `sync:docs:check`, `prebuild`) keeping `docs/guide/` + `docs/TECHNICAL.md` synchronized into `website/content/docs/` while skipping cleanly on standalone `website/` builds where `../docs` is absent, enforced via CI.
-- **Remaining:**
-  - [ ] Replace the hero placeholder in `website/app/(home)/page.tsx` with a `1280 × 1150 px` screenshot/graphic saved at `website/public/hero.png`.
+  - [x] Replaced the hero placeholder with an interactive desktop illustration in `website/app/(home)/desktop-preview.tsx`. The preview supports dragging, keyboard movement, side-by-side placement and reset.
 
 ### 3.4 Release Signing & Publication Guards (`:app`, `scripts/`, `.github/workflows/`) — ✅ Implemented
 - **Completed:**
