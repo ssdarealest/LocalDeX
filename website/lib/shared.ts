@@ -15,6 +15,9 @@ export const gitConfig = {
 export const repoUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}`;
 export const releasesUrl = `${repoUrl}/releases`;
 
+export const releaseTag = 'v1.0.0';
+export const apkUrl = `${releasesUrl}/download/${releaseTag}/LocalDeX-${releaseTag}-universal.apk`;
+
 const getImageUrl = createGetUrl(docsImageRoute);
 
 export function getPageImageUrl(page: { slugs: string[]; locale?: string }) {

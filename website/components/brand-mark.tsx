@@ -1,3 +1,4 @@
+import { releaseTag } from '@/lib/shared';
 import type { SVGProps } from 'react';
 
 export function LocalDeXMark(props: SVGProps<SVGSVGElement>) {
@@ -43,7 +44,7 @@ export function BrandWordmark({ compact = false }: { compact?: boolean }) {
         <span className="inline-flex items-baseline gap-1.5">
           <span>LocalDeX</span>
           <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-fd-muted-foreground border border-fd-border px-1 py-0.5 leading-none">
-            v1.0.0
+            {releaseTag}
           </span>
         </span>
       )}
